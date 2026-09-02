@@ -10,6 +10,8 @@ import pytest
 
 @pytest.mark.parametrize("module,commands", [
     ("auth", {"auth", "init", "token"}),
+    ("inspect", {"positions", "balances", "allocation", "quotes", "drift",
+                 "expenses", "substitutes"}),
 ])
 def test_module_registers_exactly_its_commands(module, commands):
     from investbot import cli
