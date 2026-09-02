@@ -3,7 +3,8 @@ from decimal import Decimal
 import pytest
 
 from investbot.errors import AmbiguousOutcomeError, OrderRejectedError
-from investbot.execute import extract_order_id, is_armed, post_once
+from investbot.brokers.schwab.orders import extract_order_id, post_once
+from investbot.execute import is_armed
 from investbot.risk import RiskLimits
 
 
