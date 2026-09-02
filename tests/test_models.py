@@ -5,13 +5,15 @@ from pathlib import Path
 import pytest
 
 from investbot.errors import ParseError
+from investbot.brokers.schwab.parse import (
+    parse_account_numbers,
+    parse_accounts,
+    parse_quotes,
+)
 from investbot.models import (
     Account,
     Instrument,
     Position,
-    parse_account_numbers,
-    parse_accounts,
-    parse_quotes,
 )
 
 FIXTURES = Path(__file__).parent / "fixtures"

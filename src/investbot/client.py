@@ -7,14 +7,12 @@ import datetime as dt
 
 from .brokers.schwab.auth import TokenStatus, ensure_fresh, load_client, session_of, token_status
 from .config import Settings
-from .models import (
-    Account,
-    AccountRef,
-    Quote,
+from .brokers.schwab.parse import (
     parse_account_numbers,
     parse_accounts,
     parse_quotes,
 )
+from .models import Account, AccountRef, Quote
 from .redact import redact_payload
 from .brokers.schwab.transport import get_json
 

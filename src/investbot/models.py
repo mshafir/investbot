@@ -1,14 +1,15 @@
 """Domain models. Money is Decimal everywhere.
 
-Field aliases match Schwab's wire format, verified against live captured
-payloads rather than documentation.
+These are the neutral shapes every connector produces. The pydantic field
+aliases are Schwab wire names -- the one permitted wire-format detail
+outside brokers/schwab/, because they are how the Schwab parser constructs
+the models (see brokers/schwab/parse.py). Another connector maps its own
+names onto the field names, not the aliases.
 """
 from decimal import Decimal
-from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field
 
-from .errors import ParseError
 from .redact import redact_account
 
 
@@ -113,60 +114,3 @@ class Quote(BaseModel):
     net_change: Decimal = Decimal("0")
     net_percent_change: Decimal = Decimal("0")
     total_volume: int = 0
-
-
-def parse_accounts(payload: Any) -> list[Account]:
-    """Parse the /trader/v1/accounts response."""
-    try:
-        accounts = []
-        for entry in payload:
-            securities = entry["securitiesAccount"]
-            accounts.append(
-                Account(
-                    account_number=str(securities["accountNumber"]),
-                    account_type=securities.get("type", "UNKNOWN"),
-                    balances=Balances(**securities.get("currentBalances", {})),
-                    positions=[Position(**p) for p in securities.get("positions", [])],
-                )
-            )
-        return accounts
-    except (KeyError, TypeError, ValidationError) as exc:
-        raise ParseError(f"Unexpected accounts payload: {exc}") from exc
-
-
-def parse_account_numbers(payload: Any) -> list[AccountRef]:
-    """Parse the /trader/v1/accounts/accountNumbers response."""
-    try:
-        return [AccountRef(**entry) for entry in payload]
-    except (KeyError, TypeError, ValidationError) as exc:
-        raise ParseError(f"Unexpected accountNumbers payload: {exc}") from exc
-
-
-def parse_quotes(payload: Any) -> list[Quote]:
-    """Parse the /marketdata/v1/quotes response (a symbol-keyed mapping).
-
-    Schwab reports unquotable symbols under an ``errors`` key rather than
-    failing the request, so that entry is skipped rather than parsed.
-    """
-    if not isinstance(payload, dict):
-        raise ParseError(f"Expected a quotes mapping, got {type(payload).__name__}")
-    try:
-        quotes = []
-        for symbol, entry in payload.items():
-            if symbol == "errors" or not isinstance(entry, dict):
-                continue
-            detail = entry.get("quote", {})
-            quotes.append(
-                Quote(
-                    symbol=symbol,
-                    last_price=detail.get("lastPrice", Decimal("0")),
-                    bid_price=detail.get("bidPrice", Decimal("0")),
-                    ask_price=detail.get("askPrice", Decimal("0")),
-                    net_change=detail.get("netChange", Decimal("0")),
-                    net_percent_change=detail.get("netPercentChange", Decimal("0")),
-                    total_volume=detail.get("totalVolume", 0),
-                )
-            )
-        return quotes
-    except (AttributeError, TypeError, ValidationError) as exc:
-        raise ParseError(f"Unexpected quotes payload: {exc}") from exc

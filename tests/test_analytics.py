@@ -120,7 +120,7 @@ def test_analytics_run_against_the_real_fixture():
     from decimal import Decimal as D
     from pathlib import Path
 
-    from investbot.models import parse_accounts
+    from investbot.brokers.schwab.parse import parse_accounts
 
     payload = json.loads(
         (Path(__file__).parent / "fixtures" / "accounts_with_positions.json").read_text(),
