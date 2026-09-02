@@ -156,7 +156,7 @@ def substitutes(
                 position_value = float(position.market_value)
                 registration = policy.registration_of(_cli._account_last_four(account))
 
-    fund_holdings, _reasons = _cli._resolve_holdings(universe)
+    fund_holdings, _reasons = _cli.lookthrough._resolve_holdings(universe)
     found = _cli.find_substitutes(
         symbol,
         closes=_cli.fetch_adjusted_closes(universe),

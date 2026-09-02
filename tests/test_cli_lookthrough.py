@@ -36,11 +36,11 @@ class _FakePolicy:
 
 def _patch(monkeypatch, *, weights=None, funds=None, reasons=None):
     monkeypatch.setattr(
-        cli, "_portfolio_weights",
+        cli.lookthrough, "_portfolio_weights",
         lambda policy: (weights or {"SUSL": 0.6, "ESML": 0.4}, {}),
     )
     monkeypatch.setattr(
-        cli, "_resolve_holdings",
+        cli.lookthrough, "_resolve_holdings",
         lambda symbols: (FUNDS if funds is None else funds, reasons or {}),
     )
     monkeypatch.setattr(cli, "_load_policy", lambda path: _FakePolicy())

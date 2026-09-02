@@ -13,6 +13,7 @@ import pytest
     ("inspect", {"positions", "balances", "allocation", "quotes", "drift",
                  "expenses", "substitutes"}),
     ("backtest", {"backtest"}),
+    ("lookthrough", {"sector_exposure_command", "lookthrough", "overlap"}),
 ])
 def test_module_registers_exactly_its_commands(module, commands):
     from investbot import cli

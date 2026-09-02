@@ -124,7 +124,7 @@ def test_substitutes_prints_the_fossil_caveat(monkeypatch):
     monkeypatch.setattr(cli, "fetch_adjusted_closes", lambda syms, **kw: None)
     # substitutes resolves fund holdings from EDGAR; the offline suite must
     # never reach the network.
-    monkeypatch.setattr(cli, "_resolve_holdings", lambda syms: ({}, {}))
+    monkeypatch.setattr(cli.lookthrough, "_resolve_holdings", lambda syms: ({}, {}))
     monkeypatch.setattr(
         cli, "find_substitutes",
         lambda *a, **kw: [Substitute("BND", 0.95, -0.85, -0.01, 85.0,
@@ -143,7 +143,7 @@ def test_substitutes_reports_none_found_without_crashing(monkeypatch):
     monkeypatch.setattr(cli, "fetch_adjusted_closes", lambda syms, **kw: None)
     # substitutes resolves fund holdings from EDGAR; the offline suite must
     # never reach the network.
-    monkeypatch.setattr(cli, "_resolve_holdings", lambda syms: ({}, {}))
+    monkeypatch.setattr(cli.lookthrough, "_resolve_holdings", lambda syms: ({}, {}))
     monkeypatch.setattr(cli, "find_substitutes", lambda *a, **kw: [])
     result = runner.invoke(cli.app, ["substitutes", "VTI"])
     assert result.exit_code == 0
@@ -236,7 +236,7 @@ def test_substitutes_never_asks_yahoo_for_hold_only_symbols(monkeypatch):
     monkeypatch.setattr(cli, "_client", lambda: SimpleNamespace(
         get_accounts=lambda: [account()]))
     monkeypatch.setattr(cli, "fetch_adjusted_closes", fake_closes)
-    monkeypatch.setattr(cli, "_resolve_holdings", lambda syms: ({}, {}))
+    monkeypatch.setattr(cli.lookthrough, "_resolve_holdings", lambda syms: ({}, {}))
 
     runner.invoke(cli.app, ["substitutes", "VTI"])
     assert "912810QY7" not in asked["universe"]
