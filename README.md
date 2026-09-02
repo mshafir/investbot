@@ -37,8 +37,6 @@ Read these first; they are the limits that shape everything else.
 - **No cost-basis estimation.** Tax-loss harvest candidates appear only
   when the reconstructed lot count reconciles exactly against Schwab's
   live count. Anything less is reported as a gap, never guessed.
-- **One account.** Execution targets the largest account. Multi-account
-  execution is on the roadmap.
 
 ## Quickstart
 

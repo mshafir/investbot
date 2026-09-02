@@ -67,11 +67,6 @@ triggers but only the backtest uses them. A `min_drift` in
 the `no_small_gains` goal. **Not yet built** because the goal has been
 applied once; see [JUDGMENT.md](JUDGMENT.md) on graduation.
 
-### 7. Multi-account execution
-
-Execution targets the largest account. The Roth is ignored. Needs a
-per-account policy or a household-level one with account routing.
-
 ## Decided against
 
 - **`plan --emit orders.toml`.** Closes the loop mechanically, which is
@@ -94,6 +89,9 @@ per-account policy or a household-level one with account routing.
   suite counts attempts against every registered connector; selection is
   `BROKER=` in `.env`. Spec: `docs/superpowers/specs/2026-09-02-broker-seam-design.md`;
   how to add a connector: [CONNECTORS.md](CONNECTORS.md).
+- **Multi-account execution.** An `[[order]]` may name its `account`
+  (last-4); `place --account` sets the default; one pipeline run per
+  account with `--max-orders` shared across them.
 - **`cli.py` split** into a `cli/` package, one module per subsystem, with
   a layout test pinning every command to its module.
 - `investbot place` -- the only armed path; `execute` disarmed

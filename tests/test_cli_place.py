@@ -288,3 +288,115 @@ def test_only_the_blocked_order_is_dropped(monkeypatch, tmp_path):
     assert result.exit_code == 0, result.output
     assert [p.symbol for p in captured["proposals"]] == ["VSGX"]
     assert "REFUSED" in result.output and "TIP" in result.output
+
+
+# --- multi-account routing ----------------------------------------------------
+
+ROTH = AccountRef(accountNumber="987652681", hashValue="ROTHHASH")
+
+
+def patch_two_accounts(monkeypatch, captured):
+    """Two accounts at the broker; the fake _execution_inputs resolves either."""
+    calls = []
+
+    def fake_execute(proposals, **kwargs):
+        calls.append({"proposals": list(proposals), **kwargs})
+        return ExecutionReport(
+            outcomes=tuple(
+                Outcome(p.symbol, p.side, "would_place", f"{p.side} {p.quantity}")
+                for p in proposals
+            ),
+            armed=kwargs.get("live", False),
+        )
+
+    accounts = {
+        "6789": (SimpleNamespace(account_number="123456789", display_number="****6789"), REF),
+        "2681": (SimpleNamespace(account_number="987652681", display_number="****2681"), ROTH),
+    }
+    broker = FakeBroker(refs=[REF, ROTH], quotes=quotes(VSGX=("54.18", "54.20"),
+                                                        SUSL=("137.00", "137.04")))
+
+    def fake_inputs(policy, path, proposals=None, account_last4=None):
+        last4 = account_last4 or "6789"
+        if last4 not in accounts:
+            import typer
+            print(f"No account ****{last4} at the broker.")
+            raise typer.Exit(1)
+        account, ref = accounts[last4]
+        return {"broker": broker, "account": account, "account_ref": ref, "proposals": []}
+
+    monkeypatch.setattr(cli, "execute_orders", fake_execute)
+    monkeypatch.setattr(cli, "_load_policy", lambda p: object())
+    monkeypatch.setattr(cli, "load_limits", lambda p: SimpleNamespace(max_quote_age_s=600))
+    monkeypatch.setattr(cli.trade, "_execution_inputs", fake_inputs)
+    captured["calls"] = calls
+    return calls
+
+
+TWO_ACCOUNTS = (
+    '[[order]]\nsymbol="VSGX"\nside="BUY"\nnotional="9000"\n'
+    '[[order]]\nsymbol="SUSL"\nside="BUY"\nnotional="500"\naccount="2681"\n'
+)
+
+
+def test_orders_for_two_accounts_run_the_pipeline_once_per_account(monkeypatch, tmp_path):
+    captured = {}
+    calls = patch_two_accounts(monkeypatch, captured)
+    result = runner.invoke(cli.app, ["place", write(tmp_path, TWO_ACCOUNTS),
+                                     "--max-orders", "5", *ledger_arg(tmp_path)])
+    assert result.exit_code == 0, result.output
+    assert [(c["account_ref"].hash_value, [p.symbol for p in c["proposals"]]) for c in calls] == [
+        ("HASH", ["VSGX"]), ("ROTHHASH", ["SUSL"])]
+    assert "****6789" in result.output and "****2681" in result.output
+    assert "987652681" not in result.output
+
+
+def test_account_option_is_the_default_for_orders_without_their_own(monkeypatch, tmp_path):
+    captured = {}
+    calls = patch_two_accounts(monkeypatch, captured)
+    result = runner.invoke(cli.app, ["place", write(tmp_path, ONE_BUY), "--account", "2681",
+                                     *ledger_arg(tmp_path)])
+    assert result.exit_code == 0, result.output
+    assert [c["account_ref"].hash_value for c in calls] == ["ROTHHASH"]
+
+
+def test_the_run_cap_is_shared_across_accounts(monkeypatch, tmp_path):
+    """--max-orders is per run, not per account: two accounts do not double it."""
+    captured = {}
+    calls = patch_two_accounts(monkeypatch, captured)
+    result = runner.invoke(cli.app, ["place", write(tmp_path, TWO_ACCOUNTS),
+                                     "--max-orders", "1", *ledger_arg(tmp_path)])
+    assert result.exit_code == 0, result.output
+    assert [c["max_orders"] for c in calls] == [1]          # second account never runs
+    assert "capped" in result.output.lower()
+
+
+def test_an_order_naming_an_unknown_account_is_refused_before_anything_runs(monkeypatch, tmp_path):
+    captured = {}
+    calls = patch_two_accounts(monkeypatch, captured)
+    body = TWO_ACCOUNTS.replace('account="2681"', 'account="0000"')
+    result = runner.invoke(cli.app, ["place", write(tmp_path, body), "--max-orders", "5",
+                                     *ledger_arg(tmp_path)])
+    assert result.exit_code == 1
+    assert "0000" in result.output
+    assert calls == []                                        # not even the good account ran
+
+
+def test_placements_are_recorded_under_their_own_account(monkeypatch, tmp_path):
+    captured = {}
+    patch_two_accounts(monkeypatch, captured)
+
+    def fake_execute(proposals, **kwargs):
+        (p,) = proposals
+        return ExecutionReport(outcomes=(Outcome(
+            p.symbol, p.side, "placed", "x", order_id=1 if p.symbol == "VSGX" else 2,
+            shares=1, limit_price=Decimal("1")),), armed=True)
+
+    monkeypatch.setattr(cli, "execute_orders", fake_execute)
+    db = tmp_path / "l.db"
+    result = runner.invoke(cli.app, ["place", write(tmp_path, TWO_ACCOUNTS), "--live",
+                                     "--max-orders", "5", "--ledger", str(db)])
+    assert result.exit_code == 0, result.output
+    with Ledger(db) as led:
+        by_symbol = {p.symbol: p.account for p in led.unsettled_placements()}
+    assert by_symbol == {"VSGX": "6789", "SUSL": "2681"}

@@ -9,6 +9,7 @@ mistake that would otherwise have been placed with real money: a misspelled
 key silently dropping a limit price, a lowercase side, a float notional
 carrying binary rounding into a dollar amount.
 """
+import re
 import tomllib
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
@@ -16,7 +17,9 @@ from pathlib import Path
 
 SIDES = frozenset({"BUY", "SELL"})
 
-_KEYS = frozenset({"symbol", "side", "notional", "limit", "asset_type", "reason"})
+_KEYS = frozenset({"symbol", "side", "notional", "limit", "asset_type", "reason", "account"})
+
+_LAST_FOUR = re.compile(r"\d{4}")
 
 ZERO = Decimal("0")
 
@@ -34,6 +37,10 @@ class OrderRequest:
     limit: Decimal | None = None
     asset_type: str = "EQUITY"
     reason: str = ""
+    #: Last four digits of the account to place in. None means the default
+    #: account: `place --account`, or the largest. Never a full number --
+    #: this file gets read back into transcripts.
+    account: str | None = None
 
 
 def _money(value, field: str, symbol: str) -> Decimal:
@@ -86,6 +93,15 @@ def _one(table: dict, index: int) -> OrderRequest:
     if "notional" not in table:
         raise ValueError(f"{symbol}: notional is required.")
 
+    account = table.get("account")
+    if account is not None and not (
+        isinstance(account, str) and _LAST_FOUR.fullmatch(account)
+    ):
+        raise ValueError(
+            f"{symbol}: account must be a quoted last-4 such as \"1234\", got "
+            f"{account!r}. A full account number does not belong in this file."
+        )
+
     limit = table.get("limit")
     return OrderRequest(
         symbol=symbol,
@@ -94,6 +110,7 @@ def _one(table: dict, index: int) -> OrderRequest:
         limit=None if limit is None else _money(limit, "limit", symbol),
         asset_type=table.get("asset_type", "EQUITY"),
         reason=table.get("reason", ""),
+        account=account,
     )
 
 

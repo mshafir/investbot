@@ -50,3 +50,13 @@ reason   = "real_assets top-up, patient fill"
 # asset_type defaults to EQUITY, which is what Schwab wants for ETFs too.
 # Declare MUTUAL_FUND to have the order routed to 'manual' instead of
 # priced: mutual funds execute at next NAV and take no limit price.
+
+# `account` is optional: the last four digits of the account to place in.
+# Orders without one go to `place --account` or, failing that, the largest
+# account. One pipeline run per account; --max-orders caps the whole run.
+[[order]]
+symbol   = "SUSL"
+side     = "BUY"
+notional = "500"
+account  = "1234"         # QUOTED last-4 only; never a full account number
+reason   = "Roth contribution"

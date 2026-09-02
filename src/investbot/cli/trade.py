@@ -19,19 +19,28 @@ from investbot.risk import ProposedOrder
 from investbot.state import state_from_account
 
 
-def _execution_inputs(policy, policy_path: str, proposals=None) -> dict:
+def _execution_inputs(
+    policy, policy_path: str, proposals=None, account_last4: str | None = None
+) -> dict:
     """Gather everything the pipeline needs, in one place, before any decision.
 
-    Returns the broker plus the account it will trade in. execute_orders
-    fetches quotes, hours and open orders from the broker itself.
+    Returns the broker plus the account it will trade in: the one whose
+    number ends in `account_last4`, or the largest when none is named.
+    execute_orders fetches quotes, hours and open orders from the broker.
     """
     broker = _cli._broker()
     accounts = broker.accounts()
     refs = {r.account_number[-4:]: r for r in broker.account_refs()}
 
-    # Targets the largest account. Multi-account execution is out of scope for
-    # v1, so the choice is made here and named in the output rather than hidden.
-    account = max(accounts, key=lambda a: a.balances.liquidation_value)
+    if account_last4 is None:
+        account = max(accounts, key=lambda a: a.balances.liquidation_value)
+    else:
+        account = next(
+            (a for a in accounts if a.account_number[-4:] == account_last4), None
+        )
+        if account is None:
+            typer.echo(f"No account ****{account_last4} at the broker.")
+            raise typer.Exit(1)
     ref = refs.get(account.account_number[-4:])
     if ref is None:
         typer.echo("Could not resolve the account reference for the target account.")
@@ -95,7 +104,12 @@ def place(
         help="Actually place orders. Also requires execution_enabled in risk.toml.",
     ),
     max_orders: int = typer.Option(
-        1, "--max-orders", help="Cap orders placed in this run."
+        1, "--max-orders", help="Cap orders placed in this run, across every account."
+    ),
+    account_option: str = typer.Option(
+        None, "--account",
+        help="Last-4 of the account for orders that do not name one. "
+             "Default: the largest account.",
     ),
     policy_path: str = typer.Option("portfolio.toml", "--policy"),
     risk_path: str = typer.Option("risk.toml", "--risk"),
@@ -111,6 +125,9 @@ def place(
 
     Share counts are derived from a live quote at run time. A count written
     into the file would be stale by the time the file is armed.
+
+    Each order may name an `account` (last-4); the rest go to --account or
+    the largest account. One pipeline run per account, in file order.
     """
     try:
         requests = load_orders(path)
@@ -145,58 +162,84 @@ def place(
         raise typer.Exit(1)
     requests = kept
 
-    # Sized only once the quotes are in hand. The pipeline fetches its own
-    # quotes again; this one is for turning a notional into shares.
-    inputs = _execution_inputs(policy, policy_path, proposals=[])
-    inputs.pop("proposals")
-    account = inputs["account"]
-    max_age = _dt.timedelta(seconds=limits.max_quote_age_s)
-    quotes = inputs["broker"].quotes(sorted({r.symbol for r in requests}))
-    proposals = [_sized(r, quotes, max_age) for r in requests]
+    # Group by account, first appearance first. Every account is resolved
+    # before anything runs, so a typo in one order stops the whole file.
+    groups: dict[str | None, list] = {}
+    for request in requests:
+        groups.setdefault(request.account or account_option, []).append(request)
+    resolved = {
+        last4: _execution_inputs(policy, policy_path, proposals=[], account_last4=last4)
+        for last4 in groups
+    }
 
     audit = AuditLog(DEFAULT_AUDIT_PATH)
     now = _dt.datetime.now(_dt.timezone.utc)
-    report = _cli.execute_orders(
-        proposals, limits=limits, live=live, max_orders=max_orders,
-        audit=audit, now=now, **inputs,
-    )
-
-    # Recorded after the pipeline returns, not inside it, so execute.py stays
-    # free of the ledger. The audit log is the write-ahead record; `audit
-    # --reconcile` covers the gap between a `placing` and this write.
+    max_age = _dt.timedelta(seconds=limits.max_quote_age_s)
+    remaining = max_orders
     recorded = 0
-    with Ledger(ledger_path) as ledger:
-        for outcome in report.placed:
-            ledger.record_placement(PlacementRow(
-                run_id=audit.run_id,
-                account=account.account_number[-4:],
-                symbol=outcome.symbol, side=outcome.side,
-                shares=outcome.shares or 0,
-                limit_price=outcome.limit_price or Decimal("0"),
-                order_id=outcome.order_id, placed_at=now,
-                status="PLACED", settled_at=None,
-            ))
-            recorded += 1
+    armed = False
+    for last4, batch in groups.items():
+        inputs = dict(resolved[last4])
+        inputs.pop("proposals")
+        account = inputs["account"]
+        header_account = account.display_number
 
-    if report.aborted:
-        typer.echo(f"\nABORTED: {report.abort_reason}")
-        if recorded:
-            typer.echo(f"Recorded {recorded} placement(s) made before the abort in {ledger_path}.")
-        typer.echo(f"Audit log: {audit.path}")
-        raise typer.Exit(1)
+        if remaining <= 0:
+            typer.echo(f"\nCAPPED - account {header_account} - run limit of "
+                       f"{max_orders} orders reached before this account")
+            for request in batch:
+                typer.echo(f"  {'CAPPED':<12}{request.symbol:<8}not attempted")
+            continue
 
-    header = "LIVE" if report.armed else "DRY RUN"
-    typer.echo(f"\n{header} - account {account.display_number} - {path}")
-    reasons = {r.symbol: r.reason for r in requests}
-    for outcome in report.outcomes:
-        line = f"  {outcome.status.upper():<12}{outcome.symbol:<8}{outcome.detail}"
-        if outcome.order_id:
-            line += f"  [order {outcome.order_id}]"
-        if reasons.get(outcome.symbol):
-            line += f"  ({reasons[outcome.symbol]})"
-        typer.echo(line)
+        # Sized only once the quotes are in hand. The pipeline fetches its own
+        # quotes again; this one is for turning a notional into shares.
+        quotes = inputs["broker"].quotes(sorted({r.symbol for r in batch}))
+        proposals = [_sized(r, quotes, max_age) for r in batch]
 
-    if not report.armed:
+        report = _cli.execute_orders(
+            proposals, limits=limits, live=live, max_orders=remaining,
+            audit=audit, now=now, **inputs,
+        )
+        armed = armed or report.armed
+        accepted = sum(1 for o in report.outcomes if o.status in ("placed", "would_place"))
+        remaining -= accepted
+
+        # Recorded after the pipeline returns, not inside it, so execute.py
+        # stays free of the ledger. The audit log is the write-ahead record;
+        # `audit --reconcile` covers the gap between a `placing` and this write.
+        with Ledger(ledger_path) as ledger:
+            for outcome in report.placed:
+                ledger.record_placement(PlacementRow(
+                    run_id=audit.run_id,
+                    account=account.account_number[-4:],
+                    symbol=outcome.symbol, side=outcome.side,
+                    shares=outcome.shares or 0,
+                    limit_price=outcome.limit_price or Decimal("0"),
+                    order_id=outcome.order_id, placed_at=now,
+                    status="PLACED", settled_at=None,
+                ))
+                recorded += 1
+
+        if report.aborted:
+            typer.echo(f"\nABORTED - account {header_account}: {report.abort_reason}")
+            if recorded:
+                typer.echo(f"Recorded {recorded} placement(s) made before the abort "
+                           f"in {ledger_path}.")
+            typer.echo(f"Audit log: {audit.path}")
+            raise typer.Exit(1)
+
+        header = "LIVE" if report.armed else "DRY RUN"
+        typer.echo(f"\n{header} - account {header_account} - {path}")
+        reasons = {r.symbol: r.reason for r in batch}
+        for outcome in report.outcomes:
+            line = f"  {outcome.status.upper():<12}{outcome.symbol:<8}{outcome.detail}"
+            if outcome.order_id:
+                line += f"  [order {outcome.order_id}]"
+            if reasons.get(outcome.symbol):
+                line += f"  ({reasons[outcome.symbol]})"
+            typer.echo(line)
+
+    if not armed:
         typer.echo("\nDRY RUN: nothing was placed.")
         typer.echo("To place orders, set execution_enabled = true in risk.toml "
                    "AND pass --live.")
