@@ -5,15 +5,17 @@ from pathlib import Path
 SRC = Path(__file__).resolve().parent.parent / "src" / "investbot"
 
 
-def test_schwab_py_is_only_imported_in_auth():
-    """schwab-py stays behind the auth boundary so it can be replaced."""
+def test_schwab_py_is_only_imported_in_the_schwab_connector():
+    """schwab-py stays behind one file so the dependency can be replaced --
+    and so a second connector cannot reach for it by accident."""
+    allowed = SRC / "brokers" / "schwab" / "auth.py"
     offenders = []
-    for path in SRC.glob("*.py"):
-        if path.name == "auth.py":
+    for path in SRC.rglob("*.py"):
+        if path == allowed:
             continue
         if re.search(r"^\s*(from|import)\s+schwab\b", path.read_text(), re.MULTILINE):
-            offenders.append(path.name)
-    assert offenders == [], f"schwab-py imported outside auth.py: {offenders}"
+            offenders.append(str(path.relative_to(SRC)))
+    assert offenders == [], f"schwab-py imported outside brokers/schwab/auth.py: {offenders}"
 
 
 def test_only_execute_may_post():
@@ -52,7 +54,7 @@ def test_float_is_never_used_to_build_money():
 
 def test_transport_redacts_account_hashes_in_errors():
     """Error text is an output boundary; it must go through safe_path."""
-    text = (SRC / "transport.py").read_text()
+    text = (SRC / "brokers" / "schwab" / "transport.py").read_text()
     raises = re.findall(r"raise \w+\(\s*\n?\s*f?\"[^\"]*\{path\}", text)
     assert raises == [], f"raise sites using raw path instead of safe_path: {raises}"
 

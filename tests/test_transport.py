@@ -9,7 +9,7 @@ from investbot.errors import (
     RateLimitError,
     SchwabServerError,
 )
-from investbot.transport import BASE_URL, get_json
+from investbot.brokers.schwab.transport import BASE_URL, get_json
 
 
 class FakeResponse:

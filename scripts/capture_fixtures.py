@@ -13,11 +13,11 @@ import sys
 from decimal import Decimal
 from pathlib import Path
 
-from investbot.auth import ensure_fresh, load_client, session_of
+from investbot.brokers.schwab.auth import ensure_fresh, load_client, session_of
 from investbot.config import load_settings
 from investbot.errors import InvestbotError
 from investbot.redact import redact_payload
-from investbot.transport import get_json
+from investbot.brokers.schwab.transport import get_json
 
 FIXTURES = Path(__file__).resolve().parent.parent / "tests" / "fixtures"
 

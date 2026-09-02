@@ -9,7 +9,7 @@ import time
 from decimal import Decimal
 from typing import Any, Callable
 
-from .errors import (
+from ...errors import (
     APIError,
     AuthError,
     ParseError,

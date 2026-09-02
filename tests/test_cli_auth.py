@@ -4,7 +4,7 @@ from types import SimpleNamespace
 from typer.testing import CliRunner
 
 from investbot import cli
-from investbot.auth import REFRESH_TOKEN_LIFETIME, TokenStatus
+from investbot.brokers.schwab.auth import REFRESH_TOKEN_LIFETIME, TokenStatus
 
 runner = CliRunner()
 

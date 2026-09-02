@@ -80,8 +80,8 @@ def test_schwab_price_history_is_still_not_dividend_adjusted(tmp_path):
     """
     import datetime as dt
 
-    from investbot.auth import load_client, session_of
-    from investbot.transport import get_json
+    from investbot.brokers.schwab.auth import load_client, session_of
+    from investbot.brokers.schwab.transport import get_json
 
     session = session_of(load_client(load_settings()))
     end = dt.datetime.now(dt.timezone.utc)

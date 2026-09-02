@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from investbot import mcp_server
-from investbot.auth import TokenStatus
+from investbot.brokers.schwab.auth import TokenStatus
 from investbot.errors import TokenExpiredError
 from investbot.models import Account, Balances, Instrument, Position, Quote
 

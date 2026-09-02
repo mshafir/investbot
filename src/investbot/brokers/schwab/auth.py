@@ -13,9 +13,9 @@ from schwab.auth import (
     client_from_token_file,
 )
 
-from .brokers.protocol import TokenStatus  # noqa: F401  (re-exported)
-from .config import Settings
-from .errors import TokenExpiredError, TokenMissingError
+from ..protocol import TokenStatus  # noqa: F401  (re-exported)
+from ...config import Settings
+from ...errors import TokenExpiredError, TokenMissingError
 
 UTC = dt.timezone.utc
 

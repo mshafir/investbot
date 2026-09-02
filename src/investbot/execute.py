@@ -11,7 +11,7 @@ Two rules govern everything here:
 import re
 
 from .errors import AmbiguousOutcomeError, OrderRejectedError
-from .transport import BASE_URL, safe_path
+from .brokers.schwab.transport import BASE_URL, safe_path
 
 #: Timeouts are the dangerous case -- the order may already exist.
 _AMBIGUOUS_CLIENT_STATUSES = frozenset({408, 425})

@@ -13,7 +13,7 @@ from decimal import Decimal
 
 import pytest
 
-from investbot.auth import load_client, session_of
+from investbot.brokers.schwab.auth import load_client, session_of
 from investbot.client import InvestbotClient
 from investbot.config import load_settings
 from investbot.errors import OrderRejectedError
@@ -21,7 +21,7 @@ from investbot.execute import PREVIEW_PATH, post_once
 from investbot.market import MARKET_HOURS_PATH, regular_session, tradable_quote
 from investbot.orders import build
 from investbot.risk import ProposedOrder
-from investbot.transport import get_json
+from investbot.brokers.schwab.transport import get_json
 
 pytestmark = pytest.mark.contract
 

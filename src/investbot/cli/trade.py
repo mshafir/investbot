@@ -22,8 +22,8 @@ def _execution_inputs(policy, policy_path: str, proposals=None) -> dict:
 
     Fetching up front keeps execute_orders free of I/O and therefore testable.
     """
-    from ..auth import session_of
-    from ..transport import get_json
+    from ..brokers.schwab.auth import session_of
+    from ..brokers.schwab.transport import get_json
 
     session = session_of(_cli.load_client(_cli._settings()))
     client = _cli._client()

@@ -3,7 +3,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from investbot.auth import (
+from investbot.brokers.schwab.auth import (
     REFRESH_TOKEN_LIFETIME,
     TokenStatus,
     ensure_fresh,
