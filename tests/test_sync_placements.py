@@ -2,7 +2,6 @@
 them from orders.toml, so the file empties itself instead of by procedure."""
 import datetime as dt
 from decimal import Decimal
-from types import SimpleNamespace
 
 from typer.testing import CliRunner
 

@@ -10,10 +10,21 @@
 
 **Spec:** `docs/superpowers/specs/2026-09-02-broker-seam-design.md` — read it first; the plan argues from it.
 
-**Status (2026-09-02):** Phases 1 and 2 are built and committed on `main`
-(`1ea4e6e` through `ed03ec6`); the offline suite and the live read-only
-contract suite both pass. Phases 3 and 4 are not started. Deviations from
-the text below, each recorded in its commit message:
+**Status (2026-09-02):** All four phases are built and committed on
+`main`; the offline suite and the live read-only contract suite both pass.
+Deviations from the text below, each recorded in its commit message:
+
+- Task 3.1's test expects `ParseError` from a full account number, the
+  ledger's existing convention, not `ValueError`.
+- Task 3.5's `latest_activity` counts reinvestments as activity (they add
+  shares) and treats an export dated the same day as a fill as fresh.
+- Task 3.6's `audit --reconcile` counts an order that resolved a dangling
+  `placing` as audited rather than as `UNAUDITED`.
+- Task 3.7 resolves every account before any pipeline runs, so a typo in
+  one order's `account` stops the whole file; `--max-orders` decrements
+  across accounts and a later account is reported `CAPPED`.
+- Task 4.2's `doctor` reads `risk.toml`'s text itself for quarantine
+  notes, and treats an unparseable `orders.toml` as a failure.
 
 - `TokenStatus` moved into `protocol.py` in Task 2.1, not 2.8, so the
   Protocol never imported a connector even briefly.

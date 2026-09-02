@@ -270,6 +270,16 @@ construction; anything captured fresh is not.
 - **Import is idempotent.** Re-importing an overlapping export merges on a
   natural key. Verified by a test, because double-counted buys silently
   corrupt basis.
+- **A positions export older than a known fill refuses to report.**
+  `Ledger.assert_fresh` compares the newest `holdings.as_of` with the newest
+  buy, sell, reinvestment or recorded placement; `harvest`, `gains` and
+  `plan` stop with the fix named, or print under a WARNING with
+  `--stale-ok`. On 2026-09-02 the export was nine fills behind and nothing
+  said so.
+- **Placements are recorded by `place` after the pipeline returns**, not
+  inside `execute_orders`, so `execute.py` stays free of the ledger. The
+  audit log is the write-ahead record; `investbot audit --reconcile` closes
+  the gap between a `placing` and a `placed` against the broker's order list.
 - **Subsystem 4 never trades.** `tlh.py` contains no order path.
 
 ## Planning (subsystem 5)

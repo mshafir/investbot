@@ -292,7 +292,7 @@ def test_only_the_blocked_order_is_dropped(monkeypatch, tmp_path):
 
 # --- multi-account routing ----------------------------------------------------
 
-ROTH = AccountRef(accountNumber="987652681", hashValue="ROTHHASH")
+ROTH = AccountRef(accountNumber="987654321", hashValue="ROTHHASH")
 
 
 def patch_two_accounts(monkeypatch, captured):
@@ -311,7 +311,7 @@ def patch_two_accounts(monkeypatch, captured):
 
     accounts = {
         "6789": (SimpleNamespace(account_number="123456789", display_number="****6789"), REF),
-        "2681": (SimpleNamespace(account_number="987652681", display_number="****2681"), ROTH),
+        "4321": (SimpleNamespace(account_number="987654321", display_number="****4321"), ROTH),
     }
     broker = FakeBroker(refs=[REF, ROTH], quotes=quotes(VSGX=("54.18", "54.20"),
                                                         SUSL=("137.00", "137.04")))
@@ -335,7 +335,7 @@ def patch_two_accounts(monkeypatch, captured):
 
 TWO_ACCOUNTS = (
     '[[order]]\nsymbol="VSGX"\nside="BUY"\nnotional="9000"\n'
-    '[[order]]\nsymbol="SUSL"\nside="BUY"\nnotional="500"\naccount="2681"\n'
+    '[[order]]\nsymbol="SUSL"\nside="BUY"\nnotional="500"\naccount="4321"\n'
 )
 
 
@@ -347,14 +347,14 @@ def test_orders_for_two_accounts_run_the_pipeline_once_per_account(monkeypatch, 
     assert result.exit_code == 0, result.output
     assert [(c["account_ref"].hash_value, [p.symbol for p in c["proposals"]]) for c in calls] == [
         ("HASH", ["VSGX"]), ("ROTHHASH", ["SUSL"])]
-    assert "****6789" in result.output and "****2681" in result.output
-    assert "987652681" not in result.output
+    assert "****6789" in result.output and "****4321" in result.output
+    assert "987654321" not in result.output
 
 
 def test_account_option_is_the_default_for_orders_without_their_own(monkeypatch, tmp_path):
     captured = {}
     calls = patch_two_accounts(monkeypatch, captured)
-    result = runner.invoke(cli.app, ["place", write(tmp_path, ONE_BUY), "--account", "2681",
+    result = runner.invoke(cli.app, ["place", write(tmp_path, ONE_BUY), "--account", "4321",
                                      *ledger_arg(tmp_path)])
     assert result.exit_code == 0, result.output
     assert [c["account_ref"].hash_value for c in calls] == ["ROTHHASH"]
@@ -374,7 +374,7 @@ def test_the_run_cap_is_shared_across_accounts(monkeypatch, tmp_path):
 def test_an_order_naming_an_unknown_account_is_refused_before_anything_runs(monkeypatch, tmp_path):
     captured = {}
     calls = patch_two_accounts(monkeypatch, captured)
-    body = TWO_ACCOUNTS.replace('account="2681"', 'account="0000"')
+    body = TWO_ACCOUNTS.replace('account="4321"', 'account="0000"')
     result = runner.invoke(cli.app, ["place", write(tmp_path, body), "--max-orders", "5",
                                      *ledger_arg(tmp_path)])
     assert result.exit_code == 1
@@ -399,4 +399,4 @@ def test_placements_are_recorded_under_their_own_account(monkeypatch, tmp_path):
     assert result.exit_code == 0, result.output
     with Ledger(db) as led:
         by_symbol = {p.symbol: p.account for p in led.unsettled_placements()}
-    assert by_symbol == {"VSGX": "6789", "SUSL": "2681"}
+    assert by_symbol == {"VSGX": "6789", "SUSL": "4321"}

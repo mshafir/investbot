@@ -235,15 +235,15 @@ def test_remove_nearest_refuses_a_notional_below_the_fill(tmp_path):
 
 
 def test_an_order_may_name_its_account_by_last_four():
-    (order,) = parse_orders('[[order]]\nsymbol="SUSL"\nside="BUY"\nnotional="500"\naccount="2681"\n')
-    assert order.account == "2681"
+    (order,) = parse_orders('[[order]]\nsymbol="SUSL"\nside="BUY"\nnotional="500"\naccount="4321"\n')
+    assert order.account == "4321"
 
 
 def test_account_defaults_to_none_meaning_the_default_account():
     assert parse_orders('[[order]]\nsymbol="SUSL"\nside="BUY"\nnotional="500"\n')[0].account is None
 
 
-@pytest.mark.parametrize("value", ['"268"', '"26810"', '"12345678"', "2681", '"ROTH"'])
+@pytest.mark.parametrize("value", ['"432"', '"43210"', '"12345678"', "4321", '"ROTH"'])
 def test_an_account_that_is_not_four_digits_is_refused(value):
     """A full account number here would land in a file that gets read into
     transcripts; a name would route to nothing."""
