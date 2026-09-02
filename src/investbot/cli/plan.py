@@ -52,6 +52,10 @@ def plan(
     ),
     ledger_path: str = typer.Option(str(DEFAULT_LEDGER_PATH), "--ledger"),
     policy_path: str = typer.Option("portfolio.toml", "--policy"),
+    stale_ok: bool = typer.Option(
+        False, "--stale-ok",
+        help="Report even if the positions export predates a known fill.",
+    ),
 ) -> None:
     """Sequence harvesting, rebalancing and cash deployment into one plan.
 
@@ -68,6 +72,7 @@ def plan(
     state = state_from_account(account, as_of=today)
 
     with Ledger(ledger_path) as ledger:
+        _cli._require_fresh(ledger, stale_ok)
         prices, _ = _cli.resolve_prices(
             holdings=ledger.holdings(), live=_cli._live_prices(accounts),
             live_quantities=quantities,

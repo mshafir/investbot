@@ -52,3 +52,22 @@ class MarketClosedError(InvestbotError):
 
 class StaleQuoteError(InvestbotError):
     """The quote is too old or missing a side to price a marketable limit."""
+
+
+class StaleLedgerError(InvestbotError):
+    """The positions export is older than a fill the ledger knows about.
+
+    Every harvest and gains figure would be computed on stale share counts,
+    and a confidently wrong tax number is worse than no number.
+    """
+
+    def __init__(self, as_of, latest):
+        self.as_of, self.latest = as_of, latest
+        dated = f"is dated {as_of}" if as_of else "has never been imported"
+        super().__init__(
+            f"Positions export {dated} but the ledger knows of activity on "
+            f"{latest}. Every harvest and gains figure would be computed on stale "
+            "share counts. Re-export positions from the broker and run "
+            "`investbot import-positions`, or pass --stale-ok to see the numbers "
+            "with a warning."
+        )

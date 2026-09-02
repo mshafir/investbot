@@ -116,6 +116,10 @@ def harvest(
     min_loss: str = typer.Option("100", "--min-loss", help="Ignore losses below this"),
     ledger_path: str = typer.Option(str(DEFAULT_LEDGER_PATH), "--ledger"),
     policy_path: str = typer.Option("portfolio.toml", "--policy"),
+    stale_ok: bool = typer.Option(
+        False, "--stale-ok",
+        help="Report even if the positions export predates a known fill.",
+    ),
 ) -> None:
     """Report tax-loss harvest candidates. Never places an order."""
     policy = _cli._load_policy(policy_path)
@@ -127,6 +131,7 @@ def harvest(
     }
 
     with Ledger(ledger_path) as ledger:
+        _cli._require_fresh(ledger, stale_ok)
         prices, mismatched = _cli.resolve_prices(
             holdings=ledger.holdings(),
             live=_cli._live_prices(accounts),
@@ -361,6 +366,10 @@ def gains(
     ledger_path: str = typer.Option(str(DEFAULT_LEDGER_PATH), "--ledger"),
     policy_path: str = typer.Option("portfolio.toml", "--policy"),
     min_loss: str = typer.Option("250", "--min-loss"),
+    stale_ok: bool = typer.Option(
+        False, "--stale-ok",
+        help="Report even if the positions export predates a known fill.",
+    ),
 ) -> None:
     """Show which gains the available capital losses can absorb.
 
@@ -374,6 +383,7 @@ def gains(
     quantities = _cli.live_quantities(accounts)
 
     with Ledger(ledger_path) as ledger:
+        _cli._require_fresh(ledger, stale_ok)
         prices, _ = _cli.resolve_prices(
             holdings=ledger.holdings(),
             live=_cli._live_prices(accounts),

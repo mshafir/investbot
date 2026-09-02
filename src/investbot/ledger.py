@@ -17,7 +17,7 @@ from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
-from .errors import ParseError
+from .errors import ParseError, StaleLedgerError
 from .washsale import Acquisition
 
 #: Overridable so a ledger can live on an encrypted volume, or one
@@ -649,6 +649,40 @@ class Ledger:
             )
             for r in self._conn.execute(sql, args)
         ]
+
+    # -- freshness ------------------------------------------------------
+
+    def positions_as_of(self) -> date | None:
+        """The date of the newest positions export, or None if none."""
+        raw = self._conn.execute("SELECT MAX(as_of) FROM holdings").fetchone()[0]
+        return date.fromisoformat(raw) if raw else None
+
+    def latest_activity(self) -> date | None:
+        """The newest share-changing event the ledger knows of: a buy, a
+        sell, a reinvestment, or a placement sync has not yet pulled."""
+        marks = ",".join("?" * (len(ACQUIRING_ACTIONS) + 1))
+        actions = (*sorted(ACQUIRING_ACTIONS), "Sell")
+        trade = self._conn.execute(
+            f"SELECT MAX(trade_date) FROM transactions WHERE action IN ({marks})",
+            actions,
+        ).fetchone()[0]
+        placed = self._conn.execute("SELECT MAX(placed_at) FROM placements").fetchone()[0]
+        dates = [date.fromisoformat(trade)] if trade else []
+        if placed:
+            dates.append(datetime.fromisoformat(placed).date())
+        return max(dates) if dates else None
+
+    def assert_fresh(self) -> None:
+        """Raise StaleLedgerError if any known fill postdates the export.
+
+        An export states the holding as of its own day, so a fill on that
+        day is already reflected; only a later one makes it stale."""
+        latest = self.latest_activity()
+        if latest is None:
+            return
+        as_of = self.positions_as_of()
+        if as_of is None or as_of < latest:
+            raise StaleLedgerError(as_of, latest)
 
     # -- placements -----------------------------------------------------
 

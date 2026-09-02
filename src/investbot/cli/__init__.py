@@ -17,7 +17,7 @@ from pathlib import Path
 # test can patch them in one place.
 from ..brokers import authorize, load_broker  # noqa: F401
 from ..config import load_settings
-from ..errors import InvestbotError
+from ..errors import InvestbotError, StaleLedgerError
 from ..execute import execute_orders  # noqa: F401
 from ..funds import profiles  # noqa: F401
 from ..policy import load_policy
@@ -129,6 +129,18 @@ def resolve_prices(*, holdings, live, live_quantities):
         if holding.symbol in live_quantities:
             mismatched.append(holding.symbol)
     return prices, tuple(sorted(mismatched))
+
+
+def _require_fresh(ledger, stale_ok: bool) -> None:
+    """Refuse a tax figure on an export older than a known fill, unless the
+    caller asked to see it anyway -- loudly."""
+    try:
+        ledger.assert_fresh()
+    except StaleLedgerError as exc:
+        if not stale_ok:
+            typer.echo(str(exc))
+            raise typer.Exit(1)
+        typer.echo(f"WARNING: {exc}\n")
 
 
 # Subcommand modules register themselves on `app`. Imported last so every

@@ -1,4 +1,6 @@
 import datetime as dt
+
+import pytest
 from decimal import Decimal
 from types import SimpleNamespace
 
@@ -121,3 +123,41 @@ def test_sync_does_not_realize_gains_in_a_tax_advantaged_account(
     assert "is_tax_advantaged" in source, (
         "sync must skip realization for tax-advantaged accounts"
     )
+
+
+# --- staleness guard -----------------------------------------------------
+
+
+def _stale_ledger(monkeypatch, tmp_path):
+    from investbot.ledger import PositionBasis, TransactionRow
+
+    db = patch(monkeypatch, tmp_path, [lot()])
+    with Ledger(db) as led:
+        led.record_holdings(
+            [PositionBasis(symbol="VTI", quantity=Decimal("100"), cost_basis=Decimal("2000"),
+                           market_value=Decimal("1000"), reinvesting=False,
+                           asset_type="COLLECTIVE_INVESTMENT")],
+            account="6789", as_of=dt.date(2026, 8, 24),
+        )
+        led.record_transactions([TransactionRow(
+            account="6789", trade_date=dt.date(2026, 9, 2), action="Buy", symbol="VTI",
+            description="", quantity=Decimal("1"), price=Decimal("10"), fees=None,
+            amount=Decimal("-10"), external_id="x")])
+    return db
+
+
+@pytest.mark.parametrize("command", ["harvest", "gains", "plan"])
+def test_a_stale_export_refuses_to_report(monkeypatch, tmp_path, command):
+    db = _stale_ledger(monkeypatch, tmp_path)
+    result = runner.invoke(cli.app, [command, "--ledger", str(db)])
+    assert result.exit_code == 1, result.output
+    assert "import-positions" in result.output
+    assert "-1,000.00" not in result.output          # no figure was printed
+
+
+@pytest.mark.parametrize("command", ["harvest", "gains", "plan"])
+def test_stale_ok_reports_with_a_warning(monkeypatch, tmp_path, command):
+    db = _stale_ledger(monkeypatch, tmp_path)
+    result = runner.invoke(cli.app, [command, "--ledger", str(db), "--stale-ok"])
+    assert result.exit_code == 0, result.output
+    assert "WARNING" in result.output and "import-positions" in result.output
