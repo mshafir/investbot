@@ -5,7 +5,6 @@ access-token refresh. Everything else in investbot sees only an authenticated
 httpx session and a TokenStatus.
 """
 import datetime as dt
-from dataclasses import dataclass
 
 import httpx
 from schwab.auth import (
@@ -14,6 +13,7 @@ from schwab.auth import (
     client_from_token_file,
 )
 
+from .brokers.protocol import TokenStatus  # noqa: F401  (re-exported)
 from .config import Settings
 from .errors import TokenExpiredError, TokenMissingError
 
@@ -21,34 +21,6 @@ UTC = dt.timezone.utc
 
 #: Schwab refresh tokens expire exactly 7 days after creation and cannot be extended.
 REFRESH_TOKEN_LIFETIME = dt.timedelta(days=7)
-
-#: How long before expiry we start telling the user to re-authorize.
-REAUTH_WARNING_THRESHOLD = dt.timedelta(hours=36)
-
-
-@dataclass(frozen=True)
-class TokenStatus:
-    """Where the refresh token sits in its 7-day life."""
-
-    age: dt.timedelta
-    expires_at: dt.datetime
-    remaining: dt.timedelta
-
-    @property
-    def is_expired(self) -> bool:
-        return self.remaining <= dt.timedelta(0)
-
-    @property
-    def needs_reauth_soon(self) -> bool:
-        return self.remaining <= REAUTH_WARNING_THRESHOLD
-
-    def describe(self) -> str:
-        if self.is_expired:
-            return "EXPIRED - run `investbot auth`"
-        hours = int(self.remaining.total_seconds() // 3600)
-        urgency = " - re-authorize soon" if self.needs_reauth_soon else ""
-        return f"valid, {hours}h remaining{urgency}"
-
 
 def token_status(client, now: dt.datetime | None = None) -> TokenStatus:
     """Compute token lifetime from schwab-py's recorded creation timestamp."""
