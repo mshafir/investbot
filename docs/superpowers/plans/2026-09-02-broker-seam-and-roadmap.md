@@ -10,6 +10,27 @@
 
 **Spec:** `docs/superpowers/specs/2026-09-02-broker-seam-design.md` — read it first; the plan argues from it.
 
+**Status (2026-09-02):** Phases 1 and 2 are built and committed on `main`
+(`1ea4e6e` through `ed03ec6`); the offline suite and the live read-only
+contract suite both pass. Phases 3 and 4 are not started. Deviations from
+the text below, each recorded in its commit message:
+
+- `TokenStatus` moved into `protocol.py` in Task 2.1, not 2.8, so the
+  Protocol never imported a connector even briefly.
+- The conformance suite is `tests/brokers/test_conformance.py`, not
+  `conformance.py`: the default collector only picks up `test_*.py`.
+- `brokers.authorize(settings, manual=)` and `brokers.AUTH_FLOWS` were
+  added so the `auth` command could stop importing the Schwab login flow;
+  the spec's "cli never imports brokers.schwab" rule required it.
+- The tax arithmetic that lived in `imports.py` (`loss_target_for`,
+  `realized_summary`) moved to `tlh.py`; the `import-*` commands' use of
+  `brokers/schwab/exports.py` is the one named exception to the caller
+  rule, because the exports are Schwab-shaped by decision.
+- `quotes` (CLI) and `get_quotes` (MCP) now render the neutral
+  `TradableQuote` (bid, ask, mid, spread, time); Schwab's last price and
+  day change are no longer surfaced. `parse_quotes` still exists in
+  `brokers/schwab/parse.py` for the inspection `Quote` if a caller wants it.
+
 ## Global Constraints
 
 Copied from `CLAUDE.md`; every task inherits them.
