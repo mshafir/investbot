@@ -27,10 +27,16 @@ change makes one fail, that is a design discussion, not a test to update.
 The short list:
 
 - Money is `Decimal`, never `float`. Parse JSON with `parse_float=Decimal`.
-- `schwab-py` is imported only in `auth.py`; `sqlite3` only in
-  `ledger.py`; `yfinance` only in `yahoo.py`; `sec.gov` only in
+- `schwab-py` is imported only in `brokers/schwab/auth.py`; `sqlite3` only
+  in `ledger.py`; `yfinance` only in `yahoo.py`; `sec.gov` only in
   `edgar.py`.
-- Only `execute.py` POSTs. `post_once` contains no loop.
+- Everything that talks to a brokerage sits behind `brokers.protocol.Broker`.
+  `execute.py`, `cli/` and `mcp_server.py` never name a connector; Schwab's
+  wire-format names appear only under `brokers/schwab/`.
+- Write verbs exist only under `brokers/`. Every connector's `place_order`
+  attempts exactly once and contains no loop; the conformance suite in
+  `tests/brokers/test_conformance.py` counts. To add a connector, read
+  [docs/CONNECTORS.md](docs/CONNECTORS.md).
 - Only `place` can arm. `execute` has no `--live`. The MCP server never
   passes `live=True`.
 - Strategies (`rebalance.py`) do no I/O and read no clock.

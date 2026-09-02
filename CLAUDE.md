@@ -65,18 +65,25 @@ wanting to violate one, that is a design discussion, not a quick edit.
 - **Money is `Decimal`, never `float`.** Parse JSON with
   `json.loads(text, parse_float=Decimal)`. Never call `response.json()` — it
   yields floats. Never write `Decimal(1.5)`.
-- **schwab-py is imported only in `src/investbot/auth.py`.** That boundary is
-  what makes the dependency replaceable.
+- **schwab-py is imported only in `src/investbot/brokers/schwab/auth.py`.**
+  That boundary is what makes the dependency replaceable.
+- **Every module that talks to a brokerage sits behind `brokers.protocol.Broker`.**
+  `execute.py`, `cli/` and `mcp_server.py` import the protocol and call
+  `brokers.load_broker`; none of them names a connector, and a boundary
+  test checks. Schwab's wire-format names (`quoteTime`, `orderLegCollection`,
+  `transferItems`, `enteredTime`, `/trader/v1`, ...) may appear only under
+  `brokers/schwab/`, plus the pydantic aliases in `models.py`, which are how
+  the Schwab parser builds the neutral models. See `docs/CONNECTORS.md`.
 - **Account numbers and hashes are redacted to last-4 at every output boundary**
   — CLI, logs, MCP responses, and exception messages. MCP output lands in Claude
-  transcripts. Error messages were an actual leak once; `transport.safe_path`
-  exists because of it.
-- **Retries only ever wrap idempotent GETs.** When order placement lands, it must
-  not reuse the `transport.get_json` retry path.
+  transcripts. Error messages were an actual leak once;
+  `brokers/schwab/transport.py::safe_path` exists because of it.
+- **Retries only ever wrap idempotent GETs.** Order placement must never reuse
+  the `transport.get_json` retry path; a boundary test scans every connector.
 - **Fail closed.** An unparseable response raises. A confidently wrong number is
   worse than an error.
 
-- **Only `yahoo.py` imports yfinance**, as only `auth.py` imports schwab-py.
+- **Only `yahoo.py` imports yfinance**, as only `brokers/schwab/auth.py` imports schwab-py.
 - **Never apply expense ratios in the backtest.** Yahoo adjusted closes are
   already net of fees. `simulate.py` may not contain the word "expense".
 - **Decimal at the strategy boundary, float inside the analytics.**
@@ -87,12 +94,25 @@ wanting to violate one, that is a design discussion, not a quick edit.
 - **Strategies stay pure.** No I/O and no clock reads in `rebalance.py` --
   `state.as_of` is the only notion of "now".
 
-- **Only `execute.py` may POST.** Enforced by a boundary test.
-- **`post_once` attempts exactly once and contains no loop.** Schwab has no
-  idempotency key; a retry can double-execute. Never wrap it in `get_json`,
-  whose retry loop is safe only for GETs.
-- **An ambiguous POST outcome aborts the whole run.** Never place another order
-  after one whose result is unknown.
+- **Write verbs exist only under `brokers/`.** Enforced by a boundary test that
+  scans every other file for `.post(` and friends. `execute.py` reaches a
+  broker only through `preview_order` and `place_order` on the protocol.
+- **Every connector's `place_order` attempts exactly once and contains no
+  loop.** Schwab has no idempotency key; a retry can double-execute. A
+  boundary test scans every `place_order`, `place`, `preview_order` and
+  `post_once` under `brokers/` for a loop or a `get_json` call, and the
+  conformance suite in `tests/brokers/test_conformance.py` counts attempts
+  against every registered connector. HTTP connectors classify status codes
+  through `brokers/http.py::classify`, the one place ambiguous codes are listed.
+- **An ambiguous outcome aborts the whole run.** A connector raises
+  `AmbiguousOutcomeError` for a timeout, a 5xx, a dropped connection or a
+  response it does not recognise; `OrderRejectedError` only when the broker
+  unambiguously refused. `execute.py` continues after the second and stops
+  after the first. Never place another order after one whose result is unknown.
+- **A connector is registered in two tables and one test.** `brokers.REGISTRY`
+  (from a stored credential), `brokers.AUTH_FLOWS` (interactive login) and
+  `test_conformance.CONNECTORS` must name the same set; a boundary test fails
+  otherwise, so a connector cannot land without its attempt count being tested.
 - **Two independent flags arm execution:** `execution_enabled` in `risk.toml`
   and `--live` at the call site. MCP tools may never pass `live=True`.
 - **Only `investbot place` may arm.** `execute` was disarmed 2026-09-02 and
@@ -173,7 +193,7 @@ Verified against the live APIs — do not re-derive:
 
 ## Holdings look-through (subsystem 6)
 
-- **Only `edgar.py` touches sec.gov**, as only `auth.py` imports schwab-py.
+- **Only `edgar.py` touches sec.gov**, as only `brokers/schwab/auth.py` imports schwab-py.
 - **`pctVal` in N-PORT is a PERCENTAGE, not a fraction, and does not sum
   to 100.** It is a share of *net* assets while holdings total *gross*: a
   live filing's 1,426 lines summed to 104.89. Never divide by 100.
@@ -239,7 +259,7 @@ construction; anything captured fresh is not.
 - **The ledger is the only persistent state**, and a deliberate exception to
   subsystem 1's "no database". Tax lots cannot be re-derived from the API.
   `data/` is gitignored and never committed.
-- **Only `ledger.py` imports sqlite3**, as only `auth.py` imports schwab-py.
+- **Only `ledger.py` imports sqlite3**, as only `brokers/schwab/auth.py` imports schwab-py.
 - **No ledger money column is `REAL`.** SQLite `REAL` is an IEEE double.
   Money is stored `TEXT` and parsed back through `Decimal`.
 - **The ledger stores account last-4 only.** A full number reaching it is
@@ -331,6 +351,10 @@ construction; anything captured fresh is not.
 - **Position-level basis is `exact` but `position` granularity.** It permits
   a whole-position sale and nothing finer, and carries no holding period.
 
+- **The CSV importers are Schwab's and live with the connector**, in
+  `brokers/schwab/exports.py`. No live API at any broker exposes lot-level
+  basis, so another connector brings its own importers; the ledger rows
+  they produce are the neutral part.
 - **The lot-details export has no Symbol column.** The ticker is only in the
   title line, and the filename defaults to `Lot-Details.csv`. Read the
   title; raise rather than guess. Mask fragments appear as `XXX794` in

@@ -51,13 +51,6 @@ positions-export age (item 2); `orders.toml` non-empty while
 `execution_enabled` is true. Exit non-zero on any failure so it can run
 from cron.
 
-### 4. Split `cli.py`
-
-52KB and every change touches it. Split by subsystem into a `cli/`
-package: `inspect`, `tax`, `trade`, `lookthrough`, `backtest`. The `app`
-object and shared helpers (`_client`, `_load_policy`, `_execution_inputs`)
-stay in `cli/__init__.py`.
-
 ### 5. Audit-log reader
 
 `~/.investbot/audit.jsonl` is written and never read. `investbot audit`
@@ -89,13 +82,20 @@ per-account policy or a household-level one with account routing.
   `judgment` goal. The right split depends on the tax picture that
   quarter.
 - ~~**Broker abstraction.**~~ Reversed 2026-09-02, the day the repo went
-  public: right call for a private tool, wrong one for contributors. Now
-  Phase 2 of `docs/superpowers/plans/2026-09-02-broker-seam-and-roadmap.md`,
-  with items 1, 2, 5 and 7 above built against it in Phase 3 and `doctor`
-  in Phase 4. Spec: `docs/superpowers/specs/2026-09-02-broker-seam-design.md`.
+  public: right call for a private tool, wrong one for contributors. Built
+  the same day; see *Done* below. Items 1, 2, 5 and 7 above are to be
+  built against it (Phase 3 of the plan) and `doctor` after (Phase 4).
 
 ## Done 2026-09-02
 
+- **The broker seam.** Every Schwab-specific line sits under
+  `brokers/schwab/` behind `brokers.protocol.Broker`; `FakeBroker` is the
+  second implementation and the test suite's only broker; a conformance
+  suite counts attempts against every registered connector; selection is
+  `BROKER=` in `.env`. Spec: `docs/superpowers/specs/2026-09-02-broker-seam-design.md`;
+  how to add a connector: [CONNECTORS.md](CONNECTORS.md).
+- **`cli.py` split** into a `cli/` package, one module per subsystem, with
+  a layout test pinning every command to its module.
 - `investbot place` -- the only armed path; `execute` disarmed
 - `orderfile.py` -- fail-closed parser, explicit `limit` with
   improvement-only guard

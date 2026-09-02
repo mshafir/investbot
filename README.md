@@ -6,11 +6,13 @@ tax-loss harvests, sees through funds to issuer-level exposure, backtests
 rebalancing policies on dividend-adjusted history, and places orders --
 but only orders you wrote down and read back first.
 
-**This is a Schwab tool.** The `schwab-py` dependency is isolated behind one
-module, but Schwab's data model is everywhere else: asset types, quote
-timestamps, the order-id header, the 60-day transaction window. Making it
-broker-agnostic would be a rewrite, not a refactor. See
-[docs/ROADMAP.md](docs/ROADMAP.md).
+**Schwab is the reference connector.** Everything that knows Schwab's wire
+format lives under `src/investbot/brokers/schwab/`, behind one `Broker`
+interface that the strategies, the ledger, the tax logic and the execution
+pipeline talk to. Another brokerage is a connector package, not a rewrite;
+see [docs/CONNECTORS.md](docs/CONNECTORS.md). Schwab's asset-type
+vocabulary is kept as investbot's, and its CSV exports are the only source
+of lot-level basis, so a second connector brings its own importers.
 
 **Not investment advice.** It is a tool that does arithmetic on your
 account and puts the result in front of you. Every trade it places is one
@@ -190,10 +192,19 @@ Tests marked `local_only` read your private `portfolio.toml` and
 
 ```
 src/investbot/
-  auth.py        the only module that imports schwab-py
-  transport.py   idempotent GETs, with retry. Never used for a POST.
-  execute.py     the only module that POSTs. One attempt, ever.
-  orders.py      ProposedOrder -> Schwab order spec. LIMIT only.
+  brokers/
+    protocol.py  the Broker interface and the neutral models it speaks in
+    http.py      placed / rejected / ambiguous, from an HTTP status
+    fake.py      the in-memory Broker every test runs against
+    schwab/      the reference connector: auth.py is the only module that
+                 imports schwab-py; transport.py retries GETs and nothing
+                 else; parse.py owns the wire format; orders.py sends the
+                 one POST; exports.py reads Schwab's CSV exports
+  execute.py     the pipeline between a proposal and a Broker. Every stage
+                 may only refuse; an ambiguous outcome aborts the run.
+  orders.py      ProposedOrder -> PlaceableOrder. Whole shares, LIMIT only.
+  market.py      quote-age and market-hours gates over the neutral models
+  reconcile.py   same-day duplicate check against the broker's order list
   orderfile.py   orders.toml parser. Refuses anything ambiguous.
   risk.py        the gate every order passes through
   policy.py      portfolio.toml: classes, targets, goals

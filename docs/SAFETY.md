@@ -30,27 +30,32 @@ inconveniences until you know what they are standing in front of.
    risk gate (4 caps)          │
    same-day duplicate          │
    ▼                           │
-   previewOrder  (Schwab validates, places nothing)
+   broker.preview_order  (the broker validates, places nothing)
    ▼
    armed?  =  execution_enabled  AND  --live
    ▼
-   post_once  (exactly one attempt)
+   broker.place_order  (exactly one attempt; the connector's contract)
    ▼
    audit log
 ```
 
 The pipeline lives in `execute.py::execute_orders`. Every stage may only
 refuse; none may modify an order. That is what makes the list below
-auditable: an order that reaches Schwab is the order you wrote, or it was
-refused, with the reason recorded.
+auditable: an order that reaches the broker is the order you wrote, or it
+was refused, with the reason recorded. The pipeline reaches the broker only
+through `brokers.protocol.Broker`; which connector that is comes from
+config, and a boundary test keeps `execute.py` from naming one.
 
 ## The layers
 
 ### 0. Two things that are not layers but make the layers mean something
 
-**Only `execute.py` may POST.** A test greps every other source file for
-write verbs. There is exactly one place to look for the code that sends an
-order.
+**Write verbs exist only under `brokers/`.** A test greps every other
+source file for them. There is exactly one directory to look in for the
+code that sends an order, and inside it exactly one function per
+connector -- `place_order` -- that a second test scans for a loop and a
+conformance suite counts attempts against. See
+[CONNECTORS.md](CONNECTORS.md) for the contract a connector signs.
 
 **Only `investbot place` may arm.** `execute` -- the command that runs the
 rebalancing strategy -- has no `--live` flag and passes `live=False`
@@ -195,20 +200,31 @@ Neither alone does anything. The config file arriving armed is guarded by a
 test on the committed example; the local file is armed on purpose while
 trading, and that is your call.
 
-### 13. `post_once`
+### 13. `place_order`: the connector's contract
 
-Schwab has no idempotency key. A retried POST can double-execute. So the
-function that places an order:
+Schwab has no idempotency key, and most brokers do not. A retried POST can
+double-execute. So every connector's `place_order`:
 
-- attempts **exactly once** -- a test asserts it contains no loop
-- never uses the retrying GET helper -- a test asserts it is not imported
-- treats a timeout, a 5xx, or an unrecognised status as **ambiguous**
-  -- the order may or may not exist
-- on an ambiguous outcome, **aborts the entire run**. Never place another
-  order after one whose result is unknown. Reconcile against Schwab first.
+- attempts **exactly once** -- a test scans every connector for a loop
+- never uses the retrying GET helper -- the same test asserts it is absent
+- returns `Placement` only on an unambiguous success
+- raises `OrderRejectedError` only when the broker unambiguously refused
+  and nothing was placed
+- raises `AmbiguousOutcomeError` for everything else: a timeout, a 5xx, a
+  dropped connection, an unrecognised response. The order may exist.
 
-A clean 4xx is a refusal (nothing placed). A 200/201 is a placement; the
-order id is in the `Location` header, because Schwab returns no body.
+`execute.py` owns what happens next and a connector cannot change it: a
+rejection is recorded and the run continues; an ambiguous outcome **aborts
+the entire run**. Never place another order after one whose result is
+unknown. Reconcile against the broker first.
+
+For Schwab (`brokers/schwab/orders.py::post_once`): a clean 4xx is a
+refusal; 408 and 425 are ambiguous because the request may have been
+processed; a 200/201 is a placement and the order id is in the `Location`
+header, because Schwab returns no body. The status-code split lives once,
+in `brokers/http.py::classify`, so a second HTTP connector cannot re-derive
+it differently. `tests/brokers/test_conformance.py` runs the same four
+cases against every registered connector, including the fake.
 
 ### 14. The audit log
 
@@ -222,7 +238,7 @@ the ambiguous-outcome case has something to reconcile from.
 Account numbers and hashes are cut to their last four at every output
 boundary -- CLI, logs, MCP responses, and exception messages. MCP output
 lands in agent transcripts. Error messages leaked a full number once;
-`transport.safe_path` exists because of it.
+`brokers/schwab/transport.py::safe_path` exists because of it.
 
 ## What the layers do not do
 
