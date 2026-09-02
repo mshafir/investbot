@@ -16,7 +16,7 @@ import pytest
     ("lookthrough", {"sector_exposure_command", "lookthrough", "overlap"}),
     ("tax", {"import_transactions", "lots", "harvest", "ledger_export",
              "import_positions", "import_realized", "import_lots", "gains", "sync"}),
-    ("trade", {"place", "execute", "orders"}),
+    ("trade", {"place", "execute", "orders", "audit"}),
     ("plan", {"goals", "plan"}),
 ])
 def test_module_registers_exactly_its_commands(module, commands):
@@ -47,4 +47,4 @@ def test_every_command_is_in_exactly_one_module():
 
     names = [c.callback.__name__ for c in cli.app.registered_commands]
     assert len(names) == len(set(names))
-    assert len(names) == 28, names  # the count at the time of the split
+    assert len(names) == 29, names  # 28 at the split, plus `audit`

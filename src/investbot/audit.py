@@ -9,6 +9,7 @@ import datetime as dt
 import json
 import os
 import uuid
+from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -77,3 +78,73 @@ class AuditLog:
             for line in self.path.read_text(encoding="utf-8").splitlines()
             if line.strip()
         ]
+
+
+# -- reading it back ----------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class RunSummary:
+    run_id: str
+    started: dt.datetime
+    armed: bool
+    placed: int
+    refused: int
+    aborted: bool
+    abort_reason: str | None
+    #: `placing` records with no `placed` for the same run, symbol and side:
+    #: the ambiguous-outcome case, where an order may exist at the broker.
+    dangling: int
+
+
+def _at(record: dict) -> dt.datetime:
+    return dt.datetime.fromisoformat(record["at"])
+
+
+def dangling_placings(records: list[dict]) -> list[dict]:
+    """Every `placing` with no matching `placed`, in log order.
+
+    Matched per (run_id, symbol, side), one `placed` consuming one
+    `placing`, so a symbol placed twice needs two confirmations.
+    """
+    placed: dict[tuple, int] = {}
+    for r in records:
+        if r.get("event") == "placed":
+            key = (r.get("run_id"), r.get("symbol"), r.get("side"))
+            placed[key] = placed.get(key, 0) + 1
+    dangling = []
+    for r in records:
+        if r.get("event") != "placing":
+            continue
+        key = (r.get("run_id"), r.get("symbol"), r.get("side"))
+        if placed.get(key, 0) > 0:
+            placed[key] -= 1
+        else:
+            dangling.append(r)
+    return dangling
+
+
+def summarise(records: list[dict]) -> list[RunSummary]:
+    """One summary per run, newest first."""
+    by_run: dict[str, list[dict]] = {}
+    for r in records:
+        by_run.setdefault(r.get("run_id", "?"), []).append(r)
+    dangling_by_run: dict[str, int] = {}
+    for d in dangling_placings(records):
+        dangling_by_run[d["run_id"]] = dangling_by_run.get(d["run_id"], 0) + 1
+
+    summaries = []
+    for run_id, rows in by_run.items():
+        start = next((r for r in rows if r.get("event") == "run_start"), rows[0])
+        abort = next((r for r in rows if r.get("event") == "aborted"), None)
+        summaries.append(RunSummary(
+            run_id=run_id,
+            started=_at(start),
+            armed=bool(start.get("armed", False)),
+            placed=sum(1 for r in rows if r.get("event") == "placed"),
+            refused=sum(1 for r in rows if r.get("event") == "refused"),
+            aborted=abort is not None,
+            abort_reason=abort.get("reason") if abort else None,
+            dangling=dangling_by_run.get(run_id, 0),
+        ))
+    return sorted(summaries, key=lambda s: s.started, reverse=True)

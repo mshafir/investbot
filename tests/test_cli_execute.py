@@ -132,3 +132,78 @@ def test_orders_command_lists_records(monkeypatch):
     monkeypatch.setattr(cli, "_broker", lambda: FakeBroker(refs=[ref], orders=[rec]))
     out = runner.invoke(cli.app, ["orders"]).stdout
     assert "TIP" in out and "FILLED" in out and "order 42" in out
+
+
+# --- investbot audit ------------------------------------------------------
+
+import datetime as dt  # noqa: E402
+
+from investbot.audit import AuditLog  # noqa: E402
+from investbot.brokers.fake import FakeBroker  # noqa: E402
+from investbot.brokers.protocol import OrderRecord  # noqa: E402
+from investbot.models import AccountRef  # noqa: E402
+
+REF = AccountRef(accountNumber="53986789", hashValue="ABCDEF0123456789")
+
+
+def _log(tmp_path, *, dangling=False):
+    path = tmp_path / "audit.jsonl"
+    log = AuditLog(path, run_id="aaa")
+    log.record("run_start", account="53986789", armed=True, proposals=1)
+    log.record("placing", symbol="TIP", side="BUY", shares=3, limit_price=Decimal("106.83"))
+    if dangling:
+        log.record("aborted", reason="POST returned 503")
+    else:
+        log.record("placed", symbol="TIP", side="BUY", order_id=1007, shares=3)
+        log.record("run_end", placed=1)
+    return path
+
+
+def test_audit_lists_runs(monkeypatch, tmp_path):
+    path = _log(tmp_path)
+    monkeypatch.setattr(cli, "_broker", lambda: FakeBroker(refs=[REF]))
+    result = runner.invoke(cli.app, ["audit", "--audit-path", str(path)])
+    assert result.exit_code == 0, result.output
+    assert "aaa" in result.output and "placed" in result.output.lower()
+    assert "53986789" not in result.output
+
+
+def test_audit_reconcile_resolves_a_dangling_placing_against_the_broker(monkeypatch, tmp_path):
+    path = _log(tmp_path, dangling=True)
+    today = dt.date.today()
+    broker = FakeBroker(refs=[REF], orders=[
+        OrderRecord(1007, "TIP", "BUY", Decimal("3"), "FILLED", today)])
+    monkeypatch.setattr(cli, "_broker", lambda: broker)
+    result = runner.invoke(cli.app, ["audit", "--reconcile", "--audit-path", str(path)])
+    assert result.exit_code == 0, result.output
+    assert "AMBIGUOUS RESOLVED" in result.output and "1007" in result.output
+
+
+def test_audit_reconcile_flags_an_unresolved_placing(monkeypatch, tmp_path):
+    path = _log(tmp_path, dangling=True)
+    monkeypatch.setattr(cli, "_broker", lambda: FakeBroker(refs=[REF]))
+    result = runner.invoke(cli.app, ["audit", "--reconcile", "--audit-path", str(path)])
+    assert result.exit_code == 1
+    assert "AMBIGUOUS UNRESOLVED" in result.output and "TIP" in result.output
+
+
+def test_audit_reconcile_flags_a_broker_order_investbot_never_placed(monkeypatch, tmp_path):
+    path = _log(tmp_path)
+    broker = FakeBroker(refs=[REF], orders=[
+        OrderRecord(1007, "TIP", "BUY", Decimal("3"), "FILLED", dt.date.today()),
+        OrderRecord(4242, "GLDM", "SELL", Decimal("10"), "FILLED", dt.date.today())])
+    monkeypatch.setattr(cli, "_broker", lambda: broker)
+    result = runner.invoke(cli.app, ["audit", "--reconcile", "--audit-path", str(path)])
+    assert result.exit_code == 1
+    assert "UNAUDITED" in result.output and "4242" in result.output
+    assert "1007" not in result.output.split("UNAUDITED")[1]
+
+
+def test_audit_reconcile_is_clean_when_everything_matches(monkeypatch, tmp_path):
+    path = _log(tmp_path)
+    broker = FakeBroker(refs=[REF], orders=[
+        OrderRecord(1007, "TIP", "BUY", Decimal("3"), "FILLED", dt.date.today())])
+    monkeypatch.setattr(cli, "_broker", lambda: broker)
+    result = runner.invoke(cli.app, ["audit", "--reconcile", "--audit-path", str(path)])
+    assert result.exit_code == 0, result.output
+    assert "reconciled" in result.output.lower()

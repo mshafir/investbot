@@ -8,7 +8,7 @@ import typer
 
 from investbot import cli as _cli
 from investbot import rebalance
-from investbot.audit import DEFAULT_AUDIT_PATH, AuditLog
+from investbot.audit import DEFAULT_AUDIT_PATH, AuditLog, dangling_placings, summarise
 from investbot.cli import app
 from investbot.ledger import DEFAULT_LEDGER_PATH, Ledger, PlacementRow
 from investbot.brokers.protocol import TradableQuote
@@ -272,3 +272,95 @@ def orders() -> None:
                 f"  {entered}  {rec.status:<10}{rec.side:<6}{rec.symbol:<8}"
                 f"{rec.quantity:>10,.4f}  [order {order_id}]"
             )
+
+
+@app.command()
+def audit(
+    reconcile: bool = typer.Option(
+        False, "--reconcile",
+        help="Match every dangling `placing` and every recent broker order "
+             "against the other side.",
+    ),
+    since: int = typer.Option(7, "--since", help="Days of broker orders to reconcile."),
+    audit_path: str = typer.Option(str(DEFAULT_AUDIT_PATH), "--audit-path"),
+) -> None:
+    """List execution runs from the audit log; --reconcile closes the gap.
+
+    A `placing` with no `placed` is the ambiguous-outcome case: the run
+    aborted without learning whether the order exists. Reconciling asks the
+    broker. The reverse -- a broker order with no `placed` record -- is an
+    order that did not come through investbot, which is worth knowing too.
+    """
+    records = AuditLog(Path(audit_path).expanduser()).read()
+    runs = summarise(records)
+    if not runs:
+        typer.echo(f"No runs in {audit_path}.")
+        return
+
+    typer.echo(f"{'RUN':<14}{'STARTED':<26}{'ARMED':<7}{'PLACED':>7}{'REFUSED':>8}"
+               f"{'DANGLING':>9}  RESULT")
+    for run in runs:
+        result = f"ABORTED: {run.abort_reason}" if run.aborted else "ok"
+        typer.echo(
+            f"{run.run_id:<14}{run.started.isoformat(timespec='seconds'):<26}"
+            f"{'yes' if run.armed else 'no':<7}{run.placed:>7}{run.refused:>8}"
+            f"{run.dangling:>9}  {result}"
+        )
+    if not reconcile:
+        if any(r.dangling for r in runs):
+            typer.echo("\nDangling placings found. Run `investbot audit --reconcile`.")
+        return
+
+    broker = _cli._broker()
+    today = _dt.date.today()
+    dangling = dangling_placings(records)
+    earliest = min(
+        [_dt.datetime.fromisoformat(d["at"]).date() for d in dangling]
+        + [today - _dt.timedelta(days=since)]
+    )
+    at_broker = []
+    for ref in broker.account_refs():
+        at_broker.extend(broker.orders(ref, since=earliest))
+
+    problems = 0
+    audited_ids = {r.get("order_id") for r in records if r.get("event") == "placed"}
+    typer.echo("")
+    for d in dangling:
+        placed_on = _dt.datetime.fromisoformat(d["at"]).date()
+        match = next(
+            (o for o in at_broker
+             if o.symbol == d.get("symbol") and o.side == d.get("side")
+             and (d.get("shares") is None or o.quantity == Decimal(str(d["shares"])))
+             and (o.entered is None or o.entered >= placed_on)),
+            None,
+        )
+        if match is not None:
+            # Resolved means the broker has it; it is investbot's order after all.
+            audited_ids.add(match.order_id)
+            typer.echo(
+                f"AMBIGUOUS RESOLVED:   run {d['run_id']} {d.get('symbol')} exists at "
+                f"the broker as order {match.order_id} ({match.status})"
+            )
+        else:
+            problems += 1
+            typer.echo(
+                f"AMBIGUOUS UNRESOLVED: run {d['run_id']} {d.get('symbol')} -- no "
+                f"matching order at the broker; check manually"
+            )
+
+    window = today - _dt.timedelta(days=since)
+    for o in at_broker:
+        if o.entered is not None and o.entered < window:
+            continue
+        if o.order_id in audited_ids:
+            continue
+        problems += 1
+        typer.echo(
+            f"UNAUDITED:            order {o.order_id} {o.symbol} {o.side} "
+            f"{o.quantity:,.4f} ({o.status}) placed outside investbot"
+        )
+
+    if problems:
+        typer.echo(f"\n{problems} item(s) need a person.")
+        raise typer.Exit(1)
+    typer.echo("Audit log and broker record reconciled.")
