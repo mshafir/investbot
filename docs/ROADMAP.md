@@ -88,8 +88,11 @@ per-account policy or a household-level one with account routing.
 - **A "primary absorbs new money" rule in the rebalancer.** Stays a
   `judgment` goal. The right split depends on the tax picture that
   quarter.
-- **Broker abstraction.** Schwab's data model is in every module. Naming
-  the project honestly is cheaper than a protocol nobody else implements.
+- ~~**Broker abstraction.**~~ Reversed 2026-09-02, the day the repo went
+  public: right call for a private tool, wrong one for contributors. Now
+  Phase 2 of `docs/superpowers/plans/2026-09-02-broker-seam-and-roadmap.md`,
+  with items 1, 2, 5 and 7 above built against it in Phase 3 and `doctor`
+  in Phase 4. Spec: `docs/superpowers/specs/2026-09-02-broker-seam-design.md`.
 
 ## Done 2026-09-02
 
