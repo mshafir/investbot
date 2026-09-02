@@ -8,34 +8,34 @@ import datetime as _dt
 from decimal import Decimal
 from pathlib import Path
 
-from . import rebalance, simulate
-from .analytics import allocation_by_asset_type, allocation_by_symbol, cash_drag
-from . import edgar
-from . import lookthrough as lookthrough_
-from .lookthrough import SUBSTANTIAL_IDENTITY_CAVEAT
-from .funds import (
+from .. import rebalance, simulate
+from ..analytics import allocation_by_asset_type, allocation_by_symbol, cash_drag
+from .. import edgar
+from .. import lookthrough as lookthrough_
+from ..lookthrough import SUBSTANTIAL_IDENTITY_CAVEAT
+from ..funds import (
     FOSSIL_PROXY_CAVEAT,
     profiles,
     sector_exposure,
     weighted_expense_ratio,
     weighted_fossil_proxy,
 )
-from .audit import DEFAULT_AUDIT_PATH, AuditLog
-from .execute import execute_orders
-from .orderfile import load_orders
-from .orders import limit_price_for
-from .history import build_history
-from .market import MARKET_HOURS_PATH, StaleQuoteError, tradable_quote
-from .risk import ProposedOrder, load_limits
-from .policy import load_policy
-from .state import state_from_account
-from .substitutes import find as find_substitutes
-from .yahoo import fetch_adjusted_closes
-from .auth import load_client, login, login_manual, token_status
-from .client import InvestbotClient
-from .config import load_settings
-from .errors import InvestbotError
-from .imports import (
+from ..audit import DEFAULT_AUDIT_PATH, AuditLog
+from ..execute import execute_orders
+from ..orderfile import load_orders
+from ..orders import limit_price_for
+from ..history import build_history
+from ..market import MARKET_HOURS_PATH, StaleQuoteError, tradable_quote
+from ..risk import ProposedOrder, load_limits
+from ..policy import load_policy
+from ..state import state_from_account
+from ..substitutes import find as find_substitutes
+from ..yahoo import fetch_adjusted_closes
+from ..auth import load_client, login, login_manual, token_status
+from ..client import InvestbotClient
+from ..config import load_settings
+from ..errors import InvestbotError
+from ..imports import (
     derive_lots,
     infer_account,
     parse_positions_csv,
@@ -47,10 +47,10 @@ from .imports import (
     position_lots,
     realized_summary,
 )
-from .ledger import DEFAULT_LEDGER_PATH, GRANULARITY_POSITION, Ledger
-from .sync import apply_trade, realize_sale, reconcile_lots, trades_from_transactions
-from .plan import HarvestIntent, build_plan
-from .tlh import harvest_candidates, offset_plan, size_harvest
+from ..ledger import DEFAULT_LEDGER_PATH, GRANULARITY_POSITION, Ledger
+from ..sync import apply_trade, realize_sale, reconcile_lots, trades_from_transactions
+from ..plan import HarvestIntent, build_plan
+from ..tlh import harvest_candidates, offset_plan, size_harvest
 
 app = typer.Typer(help="Inspect a Charles Schwab portfolio.", no_args_is_help=True)
 
@@ -378,8 +378,8 @@ def _execution_inputs(policy, policy_path: str, proposals=None) -> dict:
 
     Fetching up front keeps execute_orders free of I/O and therefore testable.
     """
-    from .auth import load_client, session_of
-    from .transport import get_json
+    from ..auth import load_client, session_of
+    from ..transport import get_json
 
     session = session_of(load_client(_settings()))
     client = _client()

@@ -247,12 +247,12 @@ def test_unknown_overlap_is_never_defaulted_to_zero():
 
 def test_substitute_surfaces_print_the_substantial_identity_caveat():
     """Overlap invites a legal conclusion the system may not reach."""
-    for name in ("cli.py", "mcp_server.py"):
-        text = (SRC / name).read_text()
+    for path in [*sorted((SRC / "cli").glob("*.py")), SRC / "mcp_server.py"]:
+        text = path.read_text()
         if "overlap" not in text:
             continue
         assert "SUBSTANTIAL_IDENTITY_CAVEAT" in text, (
-            f"{name} reports overlap without the caveat"
+            f"{path.name} reports overlap without the caveat"
         )
 
 
@@ -270,7 +270,7 @@ def test_fossil_proxy_caveat_survives_the_lookthrough_subsystem():
 
 def _command_source(name: str) -> str:
     """The body of one CLI command, from `def <name>(` to the next command."""
-    text = (SRC / "cli.py").read_text()
+    text = "\n".join(p.read_text() for p in sorted((SRC / "cli").glob("*.py")))
     start = text.index(f"\ndef {name}(")
     rest = text[start + 1:]
     end = rest.find("\n@app.command(")
