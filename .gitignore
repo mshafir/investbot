@@ -1,0 +1,15 @@
+.env
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+*token*.json
+tests/fixtures/real/
+portfolio.toml
+.cache/
+data/
+exports/
+
+risk.toml
+orders.toml
+CLAUDE.local.md

@@ -1,0 +1,113 @@
+# Copy to portfolio.toml and edit. portfolio.toml is gitignored because it
+# describes a real portfolio.
+#
+# NOTE ON TOML: bare keys must appear BEFORE any [table] header, or they get
+# absorbed into the preceding table.
+
+# Money market and stable-NAV funds. These have no usable price series in any
+# source -- their entire return is distributed -- so they are modeled as cash
+# accruing their quoted yield. Every one listed here needs a yield below.
+cash_equivalents = ["SWVXX"]
+
+# Funds the substitute search may consider. Scoring all ETFs would need a
+# universe we do not have, so eligibility is declared explicitly.
+candidates = ["VTI", "ITOT", "SCHB", "VXUS", "IXUS", "BND", "SCHZ", "VEA"]
+
+# Orders below this notional are dropped rather than emitted, so rebalancing
+# does not produce a shower of trivial trades.
+min_order_value = "50"
+
+# Symbols counted toward class weight but never traded -- e.g. Treasury CUSIPs,
+# which have no quote or price history anywhere. Mapping a symbol is
+# MEASUREMENT; what makes it tradable is allowed_symbols in risk.toml.
+hold_only = []
+
+# Target weights by asset class. Must sum to exactly 1.
+# These are ILLUSTRATIVE. Replace them with what you actually intend.
+[classes]
+us_equity   = "0.45"
+intl_equity = "0.20"
+bonds       = "0.20"
+alts        = "0.10"
+cash        = "0.05"
+
+# Every symbol you hold or may hold maps to exactly one class.
+# Order matters: the first symbol listed for a class is its primary, used when
+# a class has a target but currently holds nothing.
+[symbols]
+SUSL  = "us_equity"
+XLK   = "us_equity"
+ESML  = "us_equity"
+ESGD  = "intl_equity"
+BGRN  = "bonds"
+SUSC  = "bonds"
+TIP   = "bonds"
+GLDM  = "alts"
+SLV   = "alts"
+SWVXX = "cash"
+
+# Annual yield for each cash equivalent, as a decimal fraction. Required:
+# these funds distribute their entire return, so it cannot be inferred from
+# any price series. Check the current 7-day yield on Schwab's fund page.
+[cash_yields]
+SWVXX = "0.0369"
+
+# Tax registration per account, keyed by the LAST FOUR digits only. The Schwab
+# API does not expose this. Undeclared accounts default to "taxable", which is
+# the conservative assumption.
+[accounts]
+"1234" = "taxable"
+"5678" = "roth"
+"9012" = "traditional_ira"
+
+# Symbols whose holding is known by construction. Commodity and currency
+# trusts are not registered investment companies and file no N-PORT, but
+# what they hold is not a mystery. Declaring them here makes them resolved
+# in `investbot lookthrough` rather than a coverage gap.
+[single_asset]
+GLDM = "Gold bullion"
+SLV  = "Silver bullion"
+
+# ---------------------------------------------------------------------------
+# GOALS. The standing intentions every number above is downstream of.
+#
+# These are the SOFT rules. `investbot plan` sequences harvesting,
+# rebalancing and cash deployment mechanically, and its output is then
+# translated into an orders file BY HAND -- by you, or by an agent you are
+# supervising. That translation is where judgment lives: skipping a trade
+# the rules produced because it realises a gain to fix noise, routing new
+# money to a fund the rebalancer would never pick, waiting a day. Goals are
+# what that judgment is applied against. `investbot plan` prints them first.
+#
+# enforced_by = "judgment"  the translator applies it; nothing checks it
+# enforced_by = "code"      a test or guard applies it; name it in enforced_in
+#
+# A goal can graduate from judgment to code when it has proven stable and
+# you can say exactly what the check is. Keep the id when it does.
+# ---------------------------------------------------------------------------
+
+[[goals]]
+id = "no_small_gains"
+statement = "Never realise a gain to correct a drift under about 1pp."
+rationale = "A sale that fixes noise costs real tax for no change in risk. The rebalancer has no band and will propose it every run; the translation step is where it gets declined."
+enforced_by = "judgment"
+
+[[goals]]
+id = "harvest_to_allowance"
+statement = "Harvest losses to the annual $3,000 allowance and no further."
+rationale = "Loss beyond the allowance only carries forward, while the sale has already emptied a sleeve."
+enforced_by = "code"
+enforced_in = "tlh.loss_target_for; plan.py sizing"
+
+[[goals]]
+id = "intl_share_of_equity"
+statement = "International should be 25-35% of core equity."
+rationale = "Below 20% is a concentrated bet on one country; above 45% is a bet against the home market. Neither is intended. Check it when deploying new money, not just at the class level."
+enforced_by = "judgment"
+
+[[goals]]
+id = "tradable_is_declared"
+statement = "A symbol becomes tradable by an edit to risk.toml, never by being held."
+rationale = "Mapping a symbol in this file is measurement. The allowlist is authorisation, and an empty allowlist permits nothing."
+enforced_by = "code"
+enforced_in = "risk.RiskGate.evaluate; tests/test_risk.py"

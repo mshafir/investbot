@@ -1,0 +1,48 @@
+# Orders to place. Copy to orders.toml and edit; orders.toml is gitignored
+# because a list of real symbols and real dollar amounts is exactly the
+# private half of a portfolio.
+#
+# This file is the ONLY way an order reaches Schwab. `investbot execute`
+# reports what the rebalancing strategy would do and cannot place anything;
+# what you put here is what a human read back before arming it.
+#
+#   investbot place orders.toml                    # dry run, places nothing
+#   investbot place orders.toml --live             # places the FIRST order
+#   investbot place orders.toml --live --max-orders 5
+#
+# Orders are processed in file order, so put the smallest first when you
+# are proving the path.
+
+[[order]]
+symbol   = "TIP"
+side     = "BUY"          # exactly BUY or SELL; case is not normalised
+notional = "322.45"       # QUOTED: a bare 322.45 is a TOML float and refused
+reason   = "govt_bonds top-up"
+
+[[order]]
+symbol   = "VSGX"
+side     = "BUY"
+notional = "9000"         # an integer needs no quotes; it is exact
+reason   = "seed intl core"
+
+# Shares are derived from a live quote at run time -- a share count written
+# here would be stale by the time the file is armed. The notional is what
+# you control.
+#
+# `limit` is optional. Omitted, the order is priced marketable: buy at the
+# ask, sell at the bid, which fills like a market order but can never fill
+# at an absurd price. Nothing here can place a market order.
+#
+# An explicit limit may only IMPROVE on that price -- a BUY above the ask
+# or a SELL below the bid is refused as a misplaced decimal. It also sizes
+# the order, so the notional still means what it says.
+[[order]]
+symbol   = "GLDM"
+side     = "BUY"
+notional = "3550.64"
+limit    = "86.40"        # optional; must be at or below the ask for a BUY
+reason   = "real_assets top-up, patient fill"
+
+# asset_type defaults to EQUITY, which is what Schwab wants for ETFs too.
+# Declare MUTUAL_FUND to have the order routed to 'manual' instead of
+# priced: mutual funds execute at next NAV and take no limit price.

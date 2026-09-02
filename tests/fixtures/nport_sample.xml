@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<edgarSubmission xmlns="http://www.sec.gov/edgar/nport" xmlns:com="http://www.sec.gov/edgar/common" xmlns:ncom="http://www.sec.gov/edgar/nportcommon">
+  <headerData>
+    <submissionType>NPORT-P</submissionType>
+  </headerData>
+  <formData>
+    <genInfo>
+      <regName>Example Trust</regName>
+      <regCik>0001100663</regCik>
+      <seriesName>Example ESG ETF</seriesName>
+      <seriesId>S000065418</seriesId>
+      <repPdEnd>2027-03-31</repPdEnd>
+      <repPdDate>2026-06-30</repPdDate>
+    </genInfo>
+    <fundInfo>
+      <totAssets>1000000.00</totAssets>
+      <netAssets>950000.00</netAssets>
+    </fundInfo>
+    <invstOrSecs>
+      <invstOrSec>
+        <name>Alpha Industries, Inc.</name>
+        <lei>54930005OUP720S5U385</lei>
+        <title>Alpha Industries, Inc.</title>
+        <cusip>750236101</cusip>
+        <identifiers>
+          <isin value="US7502361014"/>
+        </identifiers>
+        <balance>1000.00000000</balance>
+        <units>NS</units>
+        <curCd>USD</curCd>
+        <valUSD>60000.00000000</valUSD>
+        <pctVal>6.315789473684</pctVal>
+        <payoffProfile>Long</payoffProfile>
+        <assetCat>EC</assetCat>
+        <issuerCat>CORP</issuerCat>
+        <invCountry>US</invCountry>
+      </invstOrSec>
+      <invstOrSec>
+        <name>Beta Holdings PLC</name>
+        <title>Beta Holdings PLC</title>
+        <cusip>750236200</cusip>
+        <identifiers>
+          <isin value="IE00B4BNMY34"/>
+        </identifiers>
+        <balance>500.00000000</balance>
+        <units>NS</units>
+        <curCd>USD</curCd>
+        <valUSD>30000.00000000</valUSD>
+        <pctVal>3.157894736842</pctVal>
+        <payoffProfile>Long</payoffProfile>
+        <assetCat>EC</assetCat>
+        <issuerCat>CORP</issuerCat>
+        <invCountry>IE</invCountry>
+      </invstOrSec>
+      <invstOrSec>
+        <name>Cash Collateral Sweep</name>
+        <title>Cash Collateral Sweep</title>
+        <balance>10000.00000000</balance>
+        <units>NS</units>
+        <curCd>USD</curCd>
+        <valUSD>10000.00000000</valUSD>
+        <pctVal>1.052631578947</pctVal>
+        <payoffProfile>Long</payoffProfile>
+        <assetCat>STIV</assetCat>
+        <issuerCat>RF</issuerCat>
+      </invstOrSec>
+    </invstOrSecs>
+  </formData>
+</edgarSubmission>

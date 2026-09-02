@@ -1,0 +1,192 @@
+[
+  {
+    "activityId": 100000,
+    "time": "2026-01-07T20:40:25+0000",
+    "description": "Synthetic Instrument ZBK",
+    "accountNumber": "****0001",
+    "type": "TRADE",
+    "status": "VALID",
+    "subAccount": "MARGIN",
+    "tradeDate": "2026-01-07T04:00:00+0000",
+    "settlementDate": "2026-01-07T04:00:00+0000",
+    "positionId": 100001,
+    "netAmount": -64.49,
+    "transferItems": [
+      {
+        "instrument": {
+          "assetType": "COLLECTIVE_INVESTMENT",
+          "status": "ACTIVE",
+          "symbol": "ZAG",
+          "uniformSymbol": "ZAG",
+          "description": "Synthetic Instrument ZAH",
+          "instrumentId": 100002,
+          "closingPrice": 18.3683,
+          "type": "EXCHANGE_TRADED_FUND"
+        },
+        "amount": 3.5113,
+        "cost": -64.49,
+        "price": 18.3669,
+        "positionEffect": "OPENING"
+      }
+    ]
+  },
+  {
+    "activityId": 100003,
+    "time": "2026-01-07T20:40:25+0000",
+    "description": "Synthetic Instrument ZBL",
+    "accountNumber": "****0001",
+    "type": "TRADE",
+    "status": "VALID",
+    "subAccount": "MARGIN",
+    "tradeDate": "2026-01-07T04:00:00+0000",
+    "settlementDate": "2026-01-07T04:00:00+0000",
+    "positionId": 100004,
+    "netAmount": -69.12,
+    "transferItems": [
+      {
+        "instrument": {
+          "assetType": "COLLECTIVE_INVESTMENT",
+          "status": "ACTIVE",
+          "symbol": "ZAS",
+          "uniformSymbol": "ZAS",
+          "description": "Synthetic Instrument ZAT",
+          "instrumentId": 100005,
+          "closingPrice": 8.878,
+          "type": "EXCHANGE_TRADED_FUND"
+        },
+        "amount": 7.7672,
+        "cost": -69.12,
+        "price": 8.89942,
+        "positionEffect": "OPENING"
+      }
+    ]
+  },
+  {
+    "activityId": 100006,
+    "time": "2026-01-02T00:52:50+0000",
+    "description": "Synthetic Instrument ZAZ",
+    "accountNumber": "****0001",
+    "type": "TRADE",
+    "status": "VALID",
+    "subAccount": "MARGIN",
+    "tradeDate": "2026-01-01T04:00:00+0000",
+    "settlementDate": "2026-01-01T04:00:00+0000",
+    "positionId": 100007,
+    "netAmount": -79.99,
+    "transferItems": [
+      {
+        "instrument": {
+          "assetType": "MUTUAL_FUND",
+          "status": "ACTIVE",
+          "symbol": "ZAY",
+          "uniformSymbol": "ZAY",
+          "description": "Synthetic Instrument ZAZ",
+          "instrumentId": 100008,
+          "closingPrice": 0.4,
+          "fundFamilySymbol": "ZBM",
+          "fundGroup": "ZBN",
+          "type": "NO_LOAD_TAXABLE"
+        },
+        "amount": 204.2,
+        "cost": -79.99,
+        "price": 0.4,
+        "positionEffect": "OPENING"
+      }
+    ]
+  },
+  {
+    "activityId": 100009,
+    "time": "2025-12-08T20:57:32+0000",
+    "description": "Synthetic Instrument ZBK",
+    "accountNumber": "****0001",
+    "type": "TRADE",
+    "status": "VALID",
+    "subAccount": "MARGIN",
+    "tradeDate": "2025-12-08T04:00:00+0000",
+    "settlementDate": "2025-12-08T04:00:00+0000",
+    "positionId": 100001,
+    "netAmount": -62.2,
+    "transferItems": [
+      {
+        "instrument": {
+          "assetType": "COLLECTIVE_INVESTMENT",
+          "status": "ACTIVE",
+          "symbol": "ZAG",
+          "uniformSymbol": "ZAG",
+          "description": "Synthetic Instrument ZAH",
+          "instrumentId": 100002,
+          "closingPrice": 18.3683,
+          "type": "EXCHANGE_TRADED_FUND"
+        },
+        "amount": 3.3613,
+        "cost": -62.2,
+        "price": 18.50491,
+        "positionEffect": "OPENING"
+      }
+    ]
+  },
+  {
+    "activityId": 100010,
+    "time": "2025-12-08T20:57:23+0000",
+    "description": "Synthetic Instrument ZBL",
+    "accountNumber": "****0001",
+    "type": "TRADE",
+    "status": "VALID",
+    "subAccount": "MARGIN",
+    "tradeDate": "2025-12-08T04:00:00+0000",
+    "settlementDate": "2025-12-08T04:00:00+0000",
+    "positionId": 100004,
+    "netAmount": -68.62,
+    "transferItems": [
+      {
+        "instrument": {
+          "assetType": "COLLECTIVE_INVESTMENT",
+          "status": "ACTIVE",
+          "symbol": "ZAS",
+          "uniformSymbol": "ZAS",
+          "description": "Synthetic Instrument ZAT",
+          "instrumentId": 100005,
+          "closingPrice": 8.878,
+          "type": "EXCHANGE_TRADED_FUND"
+        },
+        "amount": 7.6243,
+        "cost": -68.62,
+        "price": 8.99976,
+        "positionEffect": "OPENING"
+      }
+    ]
+  },
+  {
+    "activityId": 100011,
+    "time": "2025-12-02T02:38:00+0000",
+    "description": "Synthetic Instrument ZAZ",
+    "accountNumber": "****0001",
+    "type": "TRADE",
+    "status": "VALID",
+    "subAccount": "MARGIN",
+    "tradeDate": "2025-12-01T04:00:00+0000",
+    "settlementDate": "2025-12-01T04:00:00+0000",
+    "positionId": 100007,
+    "netAmount": -72.31,
+    "transferItems": [
+      {
+        "instrument": {
+          "assetType": "MUTUAL_FUND",
+          "status": "ACTIVE",
+          "symbol": "ZAY",
+          "uniformSymbol": "ZAY",
+          "description": "Synthetic Instrument ZAZ",
+          "instrumentId": 100008,
+          "closingPrice": 0.4,
+          "fundFamilySymbol": "ZBM",
+          "fundGroup": "ZBN",
+          "type": "NO_LOAD_TAXABLE"
+        },
+        "amount": 184.62,
+        "cost": -72.31,
+        "price": 0.4,
+        "positionEffect": "OPENING"
+      }
+    ]
+  }
+]

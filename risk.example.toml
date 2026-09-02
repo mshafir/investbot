@@ -1,0 +1,61 @@
+# Trading limits. Every proposed order must pass all of these.
+# Deliberately restrictive: this file is a brake, not a throttle.
+#
+# Copy to risk.toml and edit. risk.toml is gitignored: a populated
+# allowlist names what you actually hold, and the notes you will want to
+# write next to each entry are about real positions. Keep it local, the
+# same way portfolio.toml is.
+
+# Only these symbols may ever be traded. An empty list permits nothing,
+# which is the correct default: a symbol becomes tradable by a deliberate
+# edit, never by being held.
+#
+# Use the comments here to record why a symbol you DO hold is deliberately
+# absent -- a wash-sale quarantine with its clear date, a position you do
+# not want the rebalancer trimming. An absence with no reason next to it
+# reads as an oversight and gets "fixed" by the next person.
+allowed_symbols = []
+
+# Maximum dollar value of any single order. A blast-radius cap on one fat
+# finger. Set it above your largest intended order: too low and orders
+# split, and the splits spend max_orders_per_day instead.
+max_order_value = "5000"
+
+# No single position may exceed this fraction of the portfolio after the
+# order. This is a fat-finger brake, NOT an allocation policy -- set it
+# above the largest weight your policy actually targets, or every buy into
+# your biggest sleeve is refused. Concentration belongs in portfolio.toml.
+#
+# 0.50 clears the example portfolio's largest class (0.45). A test keeps
+# the two example files consistent; keep yours consistent the same way.
+max_position_pct = "0.50"
+
+# Maximum orders placed in one calendar day.
+max_orders_per_day = 5
+
+# Asset types that may be traded. These are Schwab's real assetType values:
+# ETFs report as COLLECTIVE_INVESTMENT, bonds as FIXED_INCOME.
+allowed_asset_types = ["EQUITY", "COLLECTIVE_INVESTMENT", "MUTUAL_FUND"]
+
+# Instrument classes. All disabled until explicitly enabled.
+allow_options = false
+allow_margin = false
+allow_short = false
+
+# MASTER SWITCH for order placement. Even set true, `investbot place` also
+# requires an explicit --live flag; neither alone arms execution. `execute`
+# cannot place at all, whatever this says.
+execution_enabled = false
+
+# Refuse to trade any symbol whose bid/ask spread exceeds this, in basis
+# points. Enforced in execute.py against a live quote, so it needs market
+# data and does not appear in a gate-only test.
+max_spread_bp = 25
+
+# Refuse a quote older than this, in seconds. `quoteTime` is when the quote
+# last CHANGED, not when we last heard from the market, so a thinly traded
+# fund reads as stale simply for being quiet. Measured 2026-09-02: a green
+# bond ETF sat at 270s and climbing with a 2.1bp spread and nothing wrong.
+# Against a LIMIT order a stale quote can only cause a non-fill, never a
+# bad fill; max_spread_bp above is what actually protects the price.
+max_quote_age_s = 600

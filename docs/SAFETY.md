@@ -1,0 +1,248 @@
+# The safety model
+
+investbot places real orders with real money. Its safety does not come from
+any one check. It comes from layers, each of which catches something
+specific, arranged so that a mistake has to get past all of them. This
+document lists the layers in the order an order meets them, says what each
+one is for, and -- where there is one -- names the mistake it actually
+caught.
+
+Read it before you edit `risk.toml`. Several of these layers look like
+inconveniences until you know what they are standing in front of.
+
+## The shape of it
+
+```
+   you write orders.toml
+          │
+          ▼
+   ┌─ parser ──────────────────┐  refuses ambiguity
+   │                           │
+   ▼                           │
+   --max-orders  (per run)     │
+   ▼                           │
+   allowlist                   │
+   asset type                  │
+   quote present & fresh       │  each stage may only REFUSE
+   spread guard                │
+   whole-share rounding        │
+   explicit-limit check        │
+   risk gate (4 caps)          │
+   same-day duplicate          │
+   ▼                           │
+   previewOrder  (Schwab validates, places nothing)
+   ▼
+   armed?  =  execution_enabled  AND  --live
+   ▼
+   post_once  (exactly one attempt)
+   ▼
+   audit log
+```
+
+The pipeline lives in `execute.py::execute_orders`. Every stage may only
+refuse; none may modify an order. That is what makes the list below
+auditable: an order that reaches Schwab is the order you wrote, or it was
+refused, with the reason recorded.
+
+## The layers
+
+### 0. Two things that are not layers but make the layers mean something
+
+**Only `execute.py` may POST.** A test greps every other source file for
+write verbs. There is exactly one place to look for the code that sends an
+order.
+
+**Only `investbot place` may arm.** `execute` -- the command that runs the
+rebalancing strategy -- has no `--live` flag and passes `live=False`
+unconditionally. A test asserts it cannot grow one. Its proposals are bulk
+strategy output that nobody read line by line, and the strategy has no
+notion of a wash-sale window. On 2026-09-02 a dry run of it proposed
+buying two symbols that had been sold at a loss nine days earlier. The
+MCP server exposes neither command and a test asserts it never passes
+`live=True`.
+
+### 1. The orders file
+
+`orders.toml` is the only input that reaches `/orders`. You write it. It
+names a symbol, a side, and a dollar amount. Share counts are derived from
+a live quote at run time, because a count written into a file is stale by
+the time the file is armed.
+
+The parser refuses rather than accommodates:
+
+- **Money must be a quoted string.** TOML reads a bare `322.45` as a
+  float, and `Decimal(float)` is banned repo-wide. Silently absorbing the
+  rounding at the one place it becomes dollars is worse than making you
+  add two quotes.
+- **`side` must be exactly `BUY` or `SELL`.** Case is not normalised. A
+  lowercase `buy` is a typo in a file whose purpose is to be read
+  carefully.
+- **Unknown keys are refused.** A misspelled `limt = "54.20"` would
+  otherwise be silently ignored and the order placed without the limit
+  you thought you had written.
+- **An empty file places nothing** and exits non-zero before any network
+  call.
+
+### 2. `--max-orders`
+
+A per-run cap, default **1**. The first live run of a session places one
+order -- the smallest in the file, if you put it first -- and you look at
+the fill before placing the rest. The batch is placed by asking for it.
+
+### 3. The allowlist
+
+`allowed_symbols` in `risk.toml`. **An empty list permits nothing.** A
+symbol becomes tradable by a deliberate edit, never by being held.
+
+This is also where policy decisions that the code cannot express get
+enforced. A symbol carrying a large gain that the band-less rebalancer
+keeps proposing to trim; a symbol inside a wash-sale window; a symbol you
+sold and do not want bought back. Each is documented in the file next to
+its absence, with the date it can come back. An absence with no reason
+next to it reads as an oversight and gets "fixed."
+
+### 4. Asset type
+
+Mutual funds execute at next NAV and take no limit price. An order for one
+is routed to `manual` -- reported, never placed. Anything that is not an
+equity or ETF is refused.
+
+### 5. Quote present and fresh
+
+No quote, no order. A quote older than `max_quote_age_s` is refused.
+
+Know what this one is and is not. Schwab's `quoteTime` records when the
+quote last *changed*, not when the market was last heard from, so a thinly
+traded fund reads as stale simply for being quiet. At 60 seconds this guard
+refused a green-bond ETF all afternoon -- 270 seconds and climbing, with a
+2.1 basis-point spread and nothing wrong with it. It is now 600 seconds.
+
+The exposure a freshness guard imagines belongs to market orders. Against a
+limit order, a stale quote can only cause a **non-fill**, never a bad fill.
+The spread guard is what protects the price.
+
+### 6. The spread guard
+
+A symbol whose bid/ask spread exceeds `max_spread_bp` is refused. This is
+the layer that actually protects execution price on a thin name. It
+refused NUKZ at 25.2bp against a 25bp limit on 2026-09-02, correctly.
+
+### 7. Whole shares, rounded down
+
+A notional that does not divide into whole shares rounds **down**. Trading
+less than asked is the conservative direction. An order that rounds to zero
+shares is refused.
+
+### 8. Limit price
+
+Every order is a `LIMIT` order. There is no code path that sends `MARKET`.
+
+By default the limit is **marketable**: buy at the ask, sell at the bid. It
+crosses the spread so it fills like a market order in normal conditions,
+but it can never fill at an absurd price if the book thins or the market
+gaps.
+
+You may name an explicit `limit` in the orders file. It may only
+**improve** on the marketable price. A BUY limit above the ask, or a SELL
+limit below the bid, is refused as a misplaced decimal: `542.00` instead of
+`54.20` is a 10x overpay that every other layer would wave through. An
+explicit limit also sizes the order, so the notional still means what it
+says.
+
+Orders are `DAY`. They expire at the close rather than resting overnight.
+
+### 9. The risk gate
+
+Four numeric caps, all in `risk.toml`, all evaluated together so every
+violation is reported rather than just the first:
+
+- **`max_order_value`** -- the most one order may be worth. A blast-radius
+  cap on a fat finger. Set it above your largest intended order; too low
+  and orders split, and the splits spend the daily cap instead.
+- **`max_position_pct`** -- no position may exceed this fraction of the
+  portfolio *after* the order. This is a fat-finger brake, **not** an
+  allocation policy. It must sit above the largest class target in
+  `portfolio.toml`, or every buy into your biggest sleeve is refused. It
+  shipped at 3% against a 33% class target and did exactly that. A
+  cross-file test now derives the floor from the policy.
+- **`max_orders_per_day`** -- counted against orders Schwab reports for
+  today, not just this run. The backstop behind `--max-orders`.
+- **`allowed_asset_types`**, plus `allow_options`, `allow_short`,
+  `allow_margin` -- all off by default.
+
+### 10. Same-day duplicate
+
+An order for the same symbol and side as one Schwab already shows for
+**today** is refused. Note the limit: this is same-day only. A filled order
+left in `orders.toml` will be placed again tomorrow. Clear the file after
+every run; making this multi-day is on the roadmap.
+
+### 11. `previewOrder`
+
+Before anything is armed, the exact order spec is POSTed to Schwab's
+`previewOrder` endpoint, which validates it and places nothing. A rejection
+here is reported as a refusal. This is the only order-path call the
+contract tests are permitted to make.
+
+### 12. Arming: two flags
+
+An order is placed only if **both** are true:
+
+- `execution_enabled = true` in `risk.toml`
+- `--live` on the command line
+
+Neither alone does anything. The config file arriving armed is guarded by a
+test on the committed example; the local file is armed on purpose while
+trading, and that is your call.
+
+### 13. `post_once`
+
+Schwab has no idempotency key. A retried POST can double-execute. So the
+function that places an order:
+
+- attempts **exactly once** -- a test asserts it contains no loop
+- never uses the retrying GET helper -- a test asserts it is not imported
+- treats a timeout, a 5xx, or an unrecognised status as **ambiguous**
+  -- the order may or may not exist
+- on an ambiguous outcome, **aborts the entire run**. Never place another
+  order after one whose result is unknown. Reconcile against Schwab first.
+
+A clean 4xx is a refusal (nothing placed). A 200/201 is a placement; the
+order id is in the `Location` header, because Schwab returns no body.
+
+### 14. The audit log
+
+Every stage writes to `~/.investbot/audit.jsonl`: run start, each
+refusal with its reason, each `placing` before the POST and each `placed`
+after it with the order id, and any abort. It is append-only and exists so
+the ambiguous-outcome case has something to reconcile from.
+
+### 15. Redaction
+
+Account numbers and hashes are cut to their last four at every output
+boundary -- CLI, logs, MCP responses, and exception messages. MCP output
+lands in agent transcripts. Error messages leaked a full number once;
+`transport.safe_path` exists because of it.
+
+## What the layers do not do
+
+Be honest about the gaps, because a layer you think exists and does not is
+worse than no layer.
+
+- **They do not check your judgment.** If `orders.toml` says sell
+  everything, and everything is on the allowlist and under the caps, it
+  sells everything. The allowlist and caps bound the blast radius; they
+  do not evaluate the trade.
+- **`max_position_pct` does not govern concentration.** Your policy does.
+  The cap has to sit above your largest intended position, which means it
+  only catches a runaway in a *small* one.
+- **The duplicate check is same-day.** See layer 10.
+- **Nothing checks the tax consequences of an order.** `plan` and
+  `harvest` do; `place` does not. The translation from plan to orders is
+  where that judgment is applied, and it is manual. See
+  [JUDGMENT.md](JUDGMENT.md).
+- **The first real POST is untested by construction.** Schwab has no paper
+  trading. `previewOrder` exercises everything up to that line.
+- **Nothing watches the clock for you.** The 7-day token, a wash-sale
+  window clearing, a deferred order coming due: `investbot token` and the
+  dates you wrote in `risk.toml` are what you have.
