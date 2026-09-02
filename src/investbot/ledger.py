@@ -13,7 +13,7 @@ import os
 import csv
 import sqlite3
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
@@ -92,6 +92,18 @@ CREATE TABLE IF NOT EXISTS realized (
     wash_sale   INTEGER NOT NULL,
     disallowed  TEXT,
     source      TEXT NOT NULL DEFAULT 'export'
+);
+CREATE TABLE IF NOT EXISTS placements (
+    run_id      TEXT NOT NULL,
+    account     TEXT NOT NULL,
+    symbol      TEXT NOT NULL,
+    side        TEXT NOT NULL,
+    shares      INTEGER NOT NULL,
+    limit_price TEXT NOT NULL,
+    order_id    INTEGER,
+    placed_at   TEXT NOT NULL,
+    status      TEXT NOT NULL,
+    settled_at  TEXT
 );
 CREATE INDEX IF NOT EXISTS ix_txn_symbol_date ON transactions (symbol, trade_date);
 CREATE INDEX IF NOT EXISTS ix_lots_symbol ON lots (symbol);
@@ -200,6 +212,28 @@ class RealizedLot:
 
 
 @dataclass(frozen=True)
+class PlacementRow:
+    """One order investbot placed, until the broker's record settles it.
+
+    The broker's own order list is the same-day duplicate check. This is
+    the multi-day one: a filled order left in orders.toml would otherwise be
+    placed again tomorrow. `status` is "PLACED" until reconciled, then one of
+    brokers.protocol.ORDER_STATUSES.
+    """
+
+    run_id: str
+    account: str
+    symbol: str
+    side: str
+    shares: int
+    limit_price: Decimal
+    order_id: int | None
+    placed_at: datetime
+    status: str
+    settled_at: datetime | None
+
+
+@dataclass(frozen=True)
 class Lot:
     account: str
     symbol: str
@@ -247,6 +281,17 @@ class Ledger:
         ("lots", "granularity", "TEXT NOT NULL DEFAULT 'lot'"),
         ("transactions", "external_id", "TEXT"),
         ("transactions", "applied", "INTEGER NOT NULL DEFAULT 0"),
+        # The placements table arrived whole, but a ledger created between
+        # its first sketch and its final shape would otherwise miss columns.
+        ("placements", "account", "TEXT NOT NULL DEFAULT ''"),
+        ("placements", "symbol", "TEXT NOT NULL DEFAULT ''"),
+        ("placements", "side", "TEXT NOT NULL DEFAULT ''"),
+        ("placements", "shares", "INTEGER NOT NULL DEFAULT 0"),
+        ("placements", "limit_price", "TEXT NOT NULL DEFAULT '0'"),
+        ("placements", "order_id", "INTEGER"),
+        ("placements", "placed_at", "TEXT NOT NULL DEFAULT ''"),
+        ("placements", "status", "TEXT NOT NULL DEFAULT 'PLACED'"),
+        ("placements", "settled_at", "TEXT"),
     )
 
     def _migrate(self) -> None:
@@ -256,6 +301,11 @@ class Ledger:
                 self._conn.execute(
                     f"ALTER TABLE {table} ADD COLUMN {column} {spec}"
                 )
+        # Indexes on added columns must follow the ALTERs, so they live here
+        # rather than in _SCHEMA.
+        self._conn.execute(
+            "CREATE INDEX IF NOT EXISTS ix_placements_settled ON placements (settled_at)"
+        )
 
     def __enter__(self) -> "Ledger":
         return self
@@ -599,6 +649,68 @@ class Ledger:
             )
             for r in self._conn.execute(sql, args)
         ]
+
+    # -- placements -----------------------------------------------------
+
+    def record_placement(self, row: PlacementRow) -> None:
+        """Remember an order the moment the broker accepted it."""
+        _check_account(row.account)
+        with self._conn:
+            self._conn.execute(
+                "INSERT INTO placements (run_id,account,symbol,side,shares,"
+                "limit_price,order_id,placed_at,status,settled_at) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?)",
+                (
+                    row.run_id, row.account, row.symbol, row.side, int(row.shares),
+                    str(row.limit_price), row.order_id, row.placed_at.isoformat(),
+                    row.status,
+                    row.settled_at.isoformat() if row.settled_at else None,
+                ),
+            )
+
+    def placements(self) -> list[PlacementRow]:
+        rows = self._conn.execute(
+            "SELECT * FROM placements ORDER BY placed_at, rowid"
+        ).fetchall()
+        return [self._placement(r) for r in rows]
+
+    def unsettled_placements(self) -> list[PlacementRow]:
+        """Every placement the broker's record has not yet closed out,
+        oldest first."""
+        rows = self._conn.execute(
+            "SELECT * FROM placements WHERE settled_at IS NULL "
+            "ORDER BY placed_at, rowid"
+        ).fetchall()
+        return [self._placement(r) for r in rows]
+
+    def settle_placement(
+        self, order_id: int, *, status: str, settled_at: datetime
+    ) -> bool:
+        """Close out a placement against the broker's status. False when no
+        unsettled placement carries that id."""
+        with self._conn:
+            cursor = self._conn.execute(
+                "UPDATE placements SET status = ?, settled_at = ? "
+                "WHERE order_id = ? AND settled_at IS NULL",
+                (status, settled_at.isoformat(), order_id),
+            )
+        return cursor.rowcount > 0
+
+    @staticmethod
+    def _placement(r: sqlite3.Row) -> PlacementRow:
+        return PlacementRow(
+            run_id=r["run_id"],
+            account=r["account"],
+            symbol=r["symbol"],
+            side=r["side"],
+            shares=int(r["shares"]),
+            limit_price=_money(r["limit_price"]),
+            order_id=r["order_id"],
+            placed_at=datetime.fromisoformat(r["placed_at"]),
+            status=r["status"],
+            settled_at=(datetime.fromisoformat(r["settled_at"])
+                        if r["settled_at"] else None),
+        )
 
     def export_csv(self, path: Path | str) -> Path:
         """Dump transactions for hand auditing. Tax records deserve to be
