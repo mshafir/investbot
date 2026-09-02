@@ -19,17 +19,35 @@ def _register_defaults() -> None:
 
     REGISTRY.setdefault("schwab", SchwabBroker.from_settings)
     REGISTRY.setdefault("fake", FakeBroker.from_settings)
+    AUTH_FLOWS.setdefault("schwab", SchwabBroker.authorize)
+    AUTH_FLOWS.setdefault("fake", FakeBroker.authorize)
 
 
-def load_broker(settings) -> Broker:
-    """The one broker this installation talks to, by `Settings.broker`."""
+#: Interactive login per connector: (settings, manual: bool) -> Broker on
+#: the fresh credential. Separate from REGISTRY because a login runs before
+#: a token exists, which is exactly when from_settings would fail.
+AUTH_FLOWS: dict[str, Callable[..., Broker]] = {}
+
+
+def _factory(table: dict, settings):
     _register_defaults()
     name = getattr(settings, "broker", "schwab")
     try:
-        factory = REGISTRY[name]
+        return table[name]
     except KeyError:
         raise InvestbotError(
             f"Unknown broker {name!r}. Registered: {sorted(REGISTRY)}. "
             "Set BROKER in .env, or add a connector to brokers.REGISTRY."
         ) from None
-    return factory(settings)
+
+
+def load_broker(settings) -> Broker:
+    """The one broker this installation talks to, by `Settings.broker`."""
+    return _factory(REGISTRY, settings)(settings)
+
+
+def authorize(settings, *, manual: bool = False) -> Broker:
+    """Run the configured connector's interactive login and return a Broker
+    holding the new credential. `manual` is the copy-paste flow for a
+    session with no local browser."""
+    return _factory(AUTH_FLOWS, settings)(settings, manual)

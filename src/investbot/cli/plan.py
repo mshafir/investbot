@@ -8,11 +8,10 @@ import typer
 from investbot import cli as _cli
 from investbot import rebalance
 from investbot.cli import app
-from investbot.brokers.schwab.exports import loss_target_for, realized_summary
 from investbot.ledger import DEFAULT_LEDGER_PATH, Ledger
 from investbot.plan import HarvestIntent, build_plan
 from investbot.state import state_from_account
-from investbot.tlh import harvest_candidates, size_harvest
+from investbot.tlh import harvest_candidates, loss_target_for, realized_summary, size_harvest
 
 
 def _print_goals(policy, *, heading: bool = True) -> None:

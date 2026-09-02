@@ -19,7 +19,7 @@ from ..protocol import (
     TradableQuote,
 )
 from . import orders as _orders
-from .auth import ensure_fresh, load_client, session_of, token_status
+from .auth import ensure_fresh, load_client, login, login_manual, session_of, token_status
 from .parse import (
     parse_account_numbers,
     parse_accounts,
@@ -55,6 +55,11 @@ class SchwabBroker:
     @classmethod
     def from_settings(cls, settings) -> "SchwabBroker":
         return cls(load_client(settings))
+
+    @classmethod
+    def authorize(cls, settings, manual: bool = False) -> "SchwabBroker":
+        """The OAuth login. Resets Schwab's 7-day refresh-token clock."""
+        return cls(login_manual(settings) if manual else login(settings))
 
     def _get(self, path: str, params: dict | None = None):
         ensure_fresh(self._schwab)

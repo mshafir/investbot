@@ -1,6 +1,6 @@
 from decimal import Decimal
 
-from investbot.brokers.schwab.exports import ANNUAL_CAPITAL_LOSS_DEDUCTION, loss_target_for
+from investbot.tlh import ANNUAL_CAPITAL_LOSS_DEDUCTION, loss_target_for
 
 D = Decimal
 

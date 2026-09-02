@@ -16,11 +16,10 @@ from investbot.brokers.schwab.exports import (
     parse_realized_csv,
     parse_transactions_csv,
     position_lots,
-    realized_summary,
 )
 from investbot.ledger import DEFAULT_LEDGER_PATH, GRANULARITY_POSITION, Ledger
 from investbot.sync import apply_trade, realize_sale, reconcile_lots, rows_from_trades
-from investbot.tlh import harvest_candidates, offset_plan
+from investbot.tlh import harvest_candidates, offset_plan, realized_summary
 
 
 @app.command(name="import-transactions")

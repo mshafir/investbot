@@ -18,37 +18,38 @@ def test_schwab_py_is_only_imported_in_the_schwab_connector():
     assert offenders == [], f"schwab-py imported outside brokers/schwab/auth.py: {offenders}"
 
 
-def test_only_execute_may_post():
-    """Placement is confined to one auditable file.
+def test_write_verbs_exist_only_under_brokers():
+    """Placement is confined to connector packages, one auditable directory.
 
-    Replaces the read-only guard from subsystem 1: execution now exists, but
-    it lives in exactly one module.
+    Replaces "only execute.py may POST": execute.py now reaches a broker
+    only through the protocol, and the code that sends an order lives with
+    the connector that knows the wire format.
     """
     offenders = []
-    for path in SRC.glob("*.py"):
-        if path.name == "execute.py":
+    for path in SRC.rglob("*.py"):
+        if "brokers" in path.parts:
             continue
-        text = path.read_text()
-        for verb in ("session.post", "session.put", "session.delete",
-                     "session.patch"):
-            if verb in text:
-                offenders.append(f"{path.name}:{verb}")
-    assert offenders == [], f"write verbs outside execute.py: {offenders}"
+        code = _code_only(path.read_text())
+        for verb in ("session.post(", ".post(", ".put(", ".delete(", ".patch(",
+                     "place_order(session", "post_once("):
+            if verb in code:
+                offenders.append(f"{path.relative_to(SRC)}:{verb}")
+    assert offenders == [], f"write verbs outside brokers/: {offenders}"
 
 
 def test_response_json_is_never_used_for_money():
     """.json() yields floats; money must go through parse_float=Decimal."""
-    offenders = [p.name for p in SRC.glob("*.py") if ".json()" in p.read_text()]
+    offenders = [str(p.relative_to(SRC)) for p in SRC.rglob("*.py") if ".json()" in p.read_text()]
     assert offenders == [], f"use json.loads(..., parse_float=Decimal): {offenders}"
 
 
 def test_float_is_never_used_to_build_money():
     """Constructing Decimal from a float reintroduces binary rounding."""
     offenders = []
-    for path in SRC.glob("*.py"):
+    for path in SRC.rglob("*.py"):
         for number, line in enumerate(path.read_text().splitlines(), 1):
             if re.search(r"Decimal\(\s*[0-9]+\.[0-9]", line):
-                offenders.append(f"{path.name}:{number}")
+                offenders.append(f"{path.relative_to(SRC)}:{number}")
     assert offenders == [], f"Decimal built from a float literal: {offenders}"
 
 
@@ -62,7 +63,7 @@ def test_transport_redacts_account_hashes_in_errors():
 def test_yfinance_is_only_imported_in_yahoo():
     """yfinance stays behind one file so a Yahoo break costs one file."""
     offenders = []
-    for path in SRC.glob("*.py"):
+    for path in SRC.rglob("*.py"):
         if path.name == "yahoo.py":
             continue
         if re.search(r"^\s*(from|import)\s+yfinance\b", path.read_text(), re.MULTILINE):
@@ -102,24 +103,90 @@ def _code_only(text: str) -> str:
     return ast.unparse(tree)
 
 
-def test_execute_never_calls_the_retrying_transport_helper():
+def test_the_order_path_never_calls_the_retrying_transport_helper():
     """get_json retries; retrying a placement can double-execute."""
-    code = _code_only((SRC / "execute.py").read_text())
-    assert "get_json" not in code, (
-        "execute.py calls or imports get_json, whose retry loop must never "
-        "wrap a POST"
-    )
+    for path in (SRC / "execute.py", SRC / "brokers" / "schwab" / "orders.py"):
+        code = _code_only(path.read_text())
+        assert "get_json" not in code, (
+            f"{path.name} calls or imports get_json, whose retry loop must "
+            "never wrap a POST"
+        )
 
 
-def test_post_once_has_no_loop():
-    """A loop around the POST is how a double-execution gets written."""
-    text = (SRC / "brokers" / "schwab" / "orders.py").read_text()
-    start = text.index("def post_once(")
-    end = text.index("def extract_order_id(")
-    body = text[start:end]
-    assert not re.search(r"^\s+(for|while)\s", body, re.MULTILINE), (
-        "post_once contains a loop; it must attempt exactly once"
-    )
+def _function_body(text: str, name: str) -> str:
+    start = text.index(name)
+    end = text.find("\ndef ", start + 1)
+    return text[start:end if end != -1 else None]
+
+
+def test_no_connector_place_order_contains_a_loop():
+    """Rule 1 of the place_order contract. A loop around the POST is how a
+    double-execution gets written. Scans every connector, including ones
+    that do not exist yet."""
+    offenders = []
+    for path in (SRC / "brokers").rglob("*.py"):
+        text = path.read_text()
+        for name in ("def place_order(", "def place(", "def post_once(", "def preview_order("):
+            if name not in text:
+                continue
+            body = _function_body(text, name)
+            if re.search(r"^\s+(for|while)\s", body, re.MULTILINE) or "get_json" in body:
+                offenders.append(f"{path.relative_to(SRC)}:{name}")
+    assert offenders == [], offenders
+
+
+def test_execute_imports_only_the_protocol():
+    """execute.py knows what a Broker is and never which one it has."""
+    text = (SRC / "execute.py").read_text()
+    assert "brokers.protocol" in text
+    assert "brokers.schwab" not in text and "brokers.fake" not in text
+
+
+def test_callers_select_the_broker_through_load_broker():
+    """cli/ and mcp_server never name a connector; selection is config.
+
+    One named exception: the `import-*` commands in cli/tax.py read Schwab's
+    CSV exports, which the spec keeps Schwab-shaped on purpose -- no broker
+    exposes lot-level basis over a live API, so there is nothing neutral to
+    put behind the protocol. That import is allowed there and nowhere else.
+    """
+    for path in [*(SRC / "cli").glob("*.py"), SRC / "mcp_server.py"]:
+        text = path.read_text()
+        if path.name == "tax.py":
+            text = text.replace("from investbot.brokers.schwab.exports import", "")
+        assert "brokers.schwab" not in text and "brokers.fake" not in text, path.name
+    hub = (SRC / "cli" / "__init__.py").read_text()
+    assert "load_broker" in hub and "authorize" in hub
+    assert "load_broker" in (SRC / "mcp_server.py").read_text()
+
+
+#: Schwab wire-format names. models.py is the one permitted exception: its
+#: pydantic aliases are how the Schwab parser constructs the neutral models.
+SCHWAB_WIRE = ("longQuantity", "quoteTime", "orderLegCollection", "transferItems",
+               "enteredTime", "securitiesAccount", "/trader/v1", "/marketdata/v1")
+
+
+def test_schwab_wire_format_stays_in_the_connector():
+    """The honesty check: if a Schwab field name is read anywhere else, the
+    seam has a hole in it."""
+    offenders = []
+    for path in SRC.rglob("*.py"):
+        if "schwab" in path.parts or path.name == "models.py":
+            continue
+        for marker in SCHWAB_WIRE:
+            if marker in path.read_text():
+                offenders.append(f"{path.relative_to(SRC)}:{marker}")
+    assert offenders == [], offenders
+
+
+def test_registry_and_conformance_cover_the_same_connectors():
+    """A connector registered without conformance coverage is a connector
+    whose place_order nobody has counted."""
+    from investbot import brokers
+    from tests.brokers.test_conformance import CONNECTORS
+
+    brokers._register_defaults()
+    assert set(brokers.REGISTRY) == set(CONNECTORS) == set(brokers.AUTH_FLOWS)
 
 
 def test_mcp_server_never_passes_live_true():
@@ -154,7 +221,7 @@ def test_sqlite_is_only_imported_in_ledger():
     """Persistence is the documented exception to statelessness, and it
     lives in exactly one module."""
     offenders = []
-    for path in SRC.glob("*.py"):
+    for path in SRC.rglob("*.py"):
         if path.name == "ledger.py":
             continue
         if re.search(r"^\s*(from|import)\s+sqlite3\b", path.read_text(), re.MULTILINE):
@@ -193,7 +260,7 @@ def test_the_ledger_directory_is_gitignored():
 def test_sec_edgar_is_only_reached_from_edgar_module():
     """One file owns the filing source, as auth.py owns schwab-py."""
     offenders = []
-    for path in SRC.glob("*.py"):
+    for path in SRC.rglob("*.py"):
         if path.name == "edgar.py":
             continue
         if "sec.gov" in path.read_text():

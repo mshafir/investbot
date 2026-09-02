@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
 
-from .ledger import CONFIDENCE_EXACT, GRANULARITY_LOT, Lot
+from .ledger import CONFIDENCE_EXACT, GRANULARITY_LOT, Lot, RealizedLot
 from .washsale import Acquisition, WashSaleResult, evaluate
 
 ZERO = Decimal("0")
@@ -489,4 +489,54 @@ def size_harvest(
 
     return HarvestSizing(
         sales=tuple(sales), loss_target=loss_target, loss_captured=captured
+    )
+
+
+# -- what a realised figure is worth ------------------------------------------
+# Tax arithmetic, not export format: it moved here from the Schwab CSV
+# importers when those went under the connector.
+
+ANNUAL_CAPITAL_LOSS_DEDUCTION = Decimal("3000")
+
+
+def loss_target_for(realized: Decimal) -> Decimal:
+    """How much *more* loss is worth realising, given what is already banked.
+
+    The goal is a net capital loss equal to the annual ordinary-income
+    allowance: every gain offset, and no more loss than the year can use.
+    Loss beyond that only carries forward, while the sale has already
+    emptied a sleeve.
+
+    Returns a negative number, or zero once the allowance is used up.
+    """
+    return min(-ANNUAL_CAPITAL_LOSS_DEDUCTION - realized, Decimal("0"))
+
+
+@dataclass(frozen=True)
+class RealizedSummary:
+    long_term: Decimal
+    short_term: Decimal
+
+    @property
+    def net(self) -> Decimal:
+        return self.long_term + self.short_term
+
+    @property
+    def deductible_this_year(self) -> Decimal:
+        """Only a net *loss* is deductible, and only up to the annual cap."""
+        if self.net >= 0:
+            return Decimal("0")
+        return min(-self.net, ANNUAL_CAPITAL_LOSS_DEDUCTION)
+
+    @property
+    def carryforward(self) -> Decimal:
+        if self.net >= 0:
+            return Decimal("0")
+        return max(-self.net - ANNUAL_CAPITAL_LOSS_DEDUCTION, Decimal("0"))
+
+
+def realized_summary(rows: list[RealizedLot]) -> RealizedSummary:
+    return RealizedSummary(
+        long_term=sum((r.gain_loss for r in rows if r.term == "long"), Decimal("0")),
+        short_term=sum((r.gain_loss for r in rows if r.term == "short"), Decimal("0")),
     )

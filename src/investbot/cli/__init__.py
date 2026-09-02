@@ -15,8 +15,7 @@ from pathlib import Path
 # Names below that this module does not call itself are re-exported on
 # purpose: subcommand modules read them as `_cli.<name>` at call time so a
 # test can patch them in one place.
-from ..brokers import load_broker
-from ..brokers.schwab.auth import load_client, login, login_manual, token_status  # noqa: F401
+from ..brokers import authorize, load_broker  # noqa: F401
 from ..config import load_settings
 from ..errors import InvestbotError
 from ..execute import execute_orders  # noqa: F401

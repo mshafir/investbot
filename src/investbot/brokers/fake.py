@@ -56,6 +56,10 @@ class FakeBroker:
     def from_settings(cls, settings) -> "FakeBroker":
         return cls()
 
+    @classmethod
+    def authorize(cls, settings, manual: bool = False) -> "FakeBroker":
+        return cls()
+
     def token_status(self) -> TokenStatus:
         return TokenStatus(
             age=dt.timedelta(days=1),

@@ -19,14 +19,14 @@ def auth(
         help="Copy-paste flow for headless/SSH sessions with no local browser.",
     )
 ) -> None:
-    """Authorize with Schwab. Resets the 7-day token clock."""
+    """Authorize with the broker. For Schwab, resets the 7-day token clock."""
     settings = _cli._settings()
     try:
-        client = _cli.login_manual(settings) if manual else _cli.login(settings)
+        broker = _cli.authorize(settings, manual=manual)
     except InvestbotError as exc:
         typer.echo(f"Authorization failed: {exc}")
         raise typer.Exit(1)
-    status = _cli.token_status(client)
+    status = broker.token_status()
     typer.echo(f"Authorized. Token expires {status.expires_at.isoformat()}.")
 
 
@@ -72,15 +72,8 @@ def init() -> None:
 
 @app.command()
 def token() -> None:
-    """Report how much life the refresh token has left."""
-    settings = _cli._settings()
-    try:
-        client = _cli.load_client(settings)
-    except InvestbotError as exc:
-        typer.echo(str(exc))
-        raise typer.Exit(1)
-
-    status = _cli.token_status(client)
+    """Report how much life the broker credential has left."""
+    status = _cli._broker().token_status()
     typer.echo(f"Token: {status.describe()}")
     typer.echo(f"Expires: {status.expires_at.isoformat()}")
     if status.is_expired:

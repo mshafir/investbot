@@ -15,7 +15,6 @@ position's full share count, the lots it yields are marked `unknown` and
 """
 import csv
 import re
-from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -247,45 +246,6 @@ REALIZED_COLUMNS = (
 
 #: IRC 1211(b): net capital losses offset ordinary income up to this much
 #: per year. The excess carries forward indefinitely.
-ANNUAL_CAPITAL_LOSS_DEDUCTION = Decimal("3000")
-
-
-def loss_target_for(realized: Decimal) -> Decimal:
-    """How much *more* loss is worth realising, given what is already banked.
-
-    The goal is a net capital loss equal to the annual ordinary-income
-    allowance: every gain offset, and no more loss than the year can use.
-    Loss beyond that only carries forward, while the sale has already
-    emptied a sleeve.
-
-    Returns a negative number, or zero once the allowance is used up.
-    """
-    return min(-ANNUAL_CAPITAL_LOSS_DEDUCTION - realized, Decimal("0"))
-
-
-@dataclass(frozen=True)
-class RealizedSummary:
-    long_term: Decimal
-    short_term: Decimal
-
-    @property
-    def net(self) -> Decimal:
-        return self.long_term + self.short_term
-
-    @property
-    def deductible_this_year(self) -> Decimal:
-        """Only a net *loss* is deductible, and only up to the annual cap."""
-        if self.net >= 0:
-            return Decimal("0")
-        return min(-self.net, ANNUAL_CAPITAL_LOSS_DEDUCTION)
-
-    @property
-    def carryforward(self) -> Decimal:
-        if self.net >= 0:
-            return Decimal("0")
-        return max(-self.net - ANNUAL_CAPITAL_LOSS_DEDUCTION, Decimal("0"))
-
-
 def _header_row(rows: list[list[str]], first: str, columns: tuple) -> int:
     for index, row in enumerate(rows):
         if row and row[0].strip() == first:
@@ -404,13 +364,6 @@ def parse_realized_csv(path: Path | str) -> list[RealizedLot]:
             )
         )
     return parsed
-
-
-def realized_summary(rows: list[RealizedLot]) -> RealizedSummary:
-    return RealizedSummary(
-        long_term=sum((r.gain_loss for r in rows if r.term == "long"), Decimal("0")),
-        short_term=sum((r.gain_loss for r in rows if r.term == "short"), Decimal("0")),
-    )
 
 
 LOT_DETAIL_COLUMNS = (
