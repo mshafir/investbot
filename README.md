@@ -207,7 +207,7 @@ src/investbot/
   edgar.py       the only module that touches sec.gov
   yahoo.py       the only module that imports yfinance
   mcp_server.py  read-only tools for an agent
-  cli.py         everything a person types
+  cli/           everything a person types, one module per subsystem
 ```
 
 ## License
