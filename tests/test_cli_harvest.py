@@ -117,7 +117,7 @@ def test_sync_does_not_realize_gains_in_a_tax_advantaged_account(
     src = (tmp_path / "probe").write_text  # noqa: F841
     import inspect
 
-    source = inspect.getsource(_cli.sync)
+    source = inspect.getsource(_cli.tax.sync)
     assert "is_tax_advantaged" in source, (
         "sync must skip realization for tax-advantaged accounts"
     )

@@ -249,7 +249,8 @@ def test_substitute_surfaces_print_the_substantial_identity_caveat():
     """Overlap invites a legal conclusion the system may not reach."""
     for path in [*sorted((SRC / "cli").glob("*.py")), SRC / "mcp_server.py"]:
         text = path.read_text()
-        if "overlap" not in text:
+        # Surfaces that *report* an overlap figure, not prose that says the word.
+        if ".overlap" not in text and "overlap_matrix" not in text:
             continue
         assert "SUBSTANTIAL_IDENTITY_CAVEAT" in text, (
             f"{path.name} reports overlap without the caveat"
