@@ -4,7 +4,7 @@ from decimal import Decimal
 import pytest
 
 from investbot.errors import ParseError
-from investbot.imports import parse_lot_details_csv
+from investbot.brokers.schwab.exports import parse_lot_details_csv
 from investbot.ledger import CONFIDENCE_EXACT, GRANULARITY_LOT
 
 TITLE = '"XLK Lot Details for  ...789 as of 03:24 PM ET, 08/23/2026","",""'

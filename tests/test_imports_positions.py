@@ -4,7 +4,7 @@ from decimal import Decimal
 import pytest
 
 from investbot.errors import ParseError
-from investbot.imports import (
+from investbot.brokers.schwab.exports import (
     parse_positions_csv,
     parse_realized_csv,
     position_lots,

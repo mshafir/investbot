@@ -8,7 +8,7 @@ import typer
 from investbot import cli as _cli
 from investbot import rebalance
 from investbot.cli import app
-from investbot.imports import loss_target_for, realized_summary
+from investbot.brokers.schwab.exports import loss_target_for, realized_summary
 from investbot.ledger import DEFAULT_LEDGER_PATH, Ledger
 from investbot.plan import HarvestIntent, build_plan
 from investbot.state import state_from_account

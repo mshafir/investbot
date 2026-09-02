@@ -1,5 +1,10 @@
 """Adapters from Schwab's browser exports into ledger rows.
 
+Schwab's CSV export formats. Another connector needs its own; there is no
+live-API equivalent for lot-level basis at any broker, so these stay
+Schwab-shaped and nothing generic consumes them. The ledger rows they
+produce are neutral.
+
 Every adapter refuses what it does not recognise. A silently mis-parsed
 cost basis produces a wrong tax return, which is strictly worse than an
 import that fails and says why.
@@ -15,8 +20,8 @@ from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
-from .errors import ParseError
-from .ledger import (
+from ...errors import ParseError
+from ...ledger import (
     ACQUIRING_ACTIONS,
     PositionBasis,
     RealizedLot,

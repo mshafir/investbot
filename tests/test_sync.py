@@ -6,39 +6,12 @@ import pytest
 from investbot.errors import ParseError
 from investbot.ledger import CONFIDENCE_EXACT, Ledger, Lot
 from investbot.brokers.protocol import Trade
-from investbot.sync import (
-    realize_sale, reconcile_lots, rows_from_trades, trades_from_transactions,
-)
+from investbot.sync import realize_sale, reconcile_lots, rows_from_trades
 
-SALE = {
-    "activityId": 100000000001,
-    "time": "2026-08-24T14:12:31+0000",
-    "type": "TRADE",
-    "status": "VALID",
-    "tradeDate": "2026-08-24T14:12:31+0000",
-    "netAmount": "89997.90",
-    "transferItems": [
-        {"instrument": {"assetType": "CURRENCY", "symbol": "CURRENCY_USD"},
-         "amount": "2.0", "cost": "-2.0", "feeType": "SEC_FEE"},
-        {"instrument": {"assetType": "CURRENCY", "symbol": "CURRENCY_USD"},
-         "amount": "0.1", "cost": "-0.1", "feeType": "TAF_FEE"},
-        {"instrument": {"assetType": "COLLECTIVE_INVESTMENT", "symbol": "XLK"},
-         "amount": "-500.0", "cost": "90000.00", "price": "180.00",
-         "positionEffect": "CLOSING"},
-    ],
-}
-BUY = {
-    "activityId": 999,
-    "tradeDate": "2026-05-05T14:00:00+0000",
-    "type": "TRADE",
-    "status": "VALID",
-    "netAmount": "-20000.00",
-    "transferItems": [
-        {"instrument": {"assetType": "COLLECTIVE_INVESTMENT", "symbol": "ICLN"},
-         "amount": "1000.0", "cost": "-20000.00", "price": "20.00",
-         "positionEffect": "OPENING"},
-    ],
-}
+SALE = Trade("100000000001", "XLK", "", "Sell", Decimal("500.0"), Decimal("180.00"),
+             Decimal("2.10"), Decimal("89997.90"), dt.date(2026, 8, 24))
+BUY = Trade("999", "ICLN", "", "Buy", Decimal("1000.0"), Decimal("20.00"),
+            None, Decimal("-20000.00"), dt.date(2026, 5, 5))
 
 
 def test_rows_carry_the_account_and_map_side_to_action():
@@ -50,47 +23,15 @@ def test_rows_carry_the_account_and_map_side_to_action():
     assert row.amount == Decimal("89997.90") and row.trade_date == dt.date(2026, 8, 24)
 
 
-def test_a_sale_becomes_a_transaction_row():
-    (row,) = trades_from_transactions([SALE], account="6789")
-    assert row.symbol == "XLK"
-    assert row.action == "Sell"
-    assert row.quantity == Decimal("500.0")
-    assert row.price == Decimal("180.00")
-    assert row.trade_date == dt.date(2026, 8, 24)
-
-
-def test_fees_are_summed_across_fee_items():
-    """Schwab splits SEC and TAF fees into separate currency legs."""
-    (row,) = trades_from_transactions([SALE], account="6789")
-    assert row.fees == Decimal("2.10")
-
-
-def test_a_buy_is_recognised_by_direction_not_by_a_label():
-    (row,) = trades_from_transactions([BUY], account="6789")
-    assert row.action == "Buy"
-    assert row.quantity == Decimal("1000.0")
-
-
-def test_currency_legs_never_become_their_own_rows():
-    rows = trades_from_transactions([SALE], account="6789")
-    assert all(r.symbol != "CURRENCY_USD" for r in rows)
-
-
-def test_non_valid_transactions_are_skipped():
-    """A cancelled or pending trade is not a fact about the portfolio."""
-    pending = {**SALE, "status": "PENDING"}
-    assert trades_from_transactions([pending], account="6789") == []
-
-
 def test_the_activity_id_is_the_identity():
-    """Schwab's own id beats a hash of the fields: re-syncing an overlapping
-    window must not double-count a fill."""
-    (row,) = trades_from_transactions([SALE], account="6789")
+    """The broker's own id beats a hash of the fields: re-syncing an
+    overlapping window must not double-count a fill."""
+    (row,) = rows_from_trades([SALE], account="6789")
     assert row.external_id == "100000000001"
 
 
 def test_resyncing_is_idempotent(tmp_path):
-    rows = trades_from_transactions([SALE, BUY], account="6789")
+    rows = rows_from_trades([SALE, BUY], account="6789")
     with Ledger(tmp_path / "l.db") as led:
         assert led.record_transactions(rows) == 2
         assert led.record_transactions(rows) == 0

@@ -7,7 +7,7 @@ import typer
 from investbot import cli as _cli
 from investbot.cli import app
 from investbot.errors import InvestbotError
-from investbot.imports import (
+from investbot.brokers.schwab.exports import (
     derive_lots,
     infer_account,
     infer_account_from_file,

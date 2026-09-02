@@ -7,7 +7,7 @@ happened at all. A tax figure computed from a ledger that silently missed a
 sale is the failure this module exists to prevent.
 """
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date
 from decimal import Decimal
 
 from .brokers.protocol import Trade
@@ -16,16 +16,6 @@ from .ledger import Lot, RealizedLot, TransactionRow
 from .tlh import resolve_basis
 
 ZERO = Decimal("0")
-
-#: Legs that are money rather than a holding.
-_CURRENCY = "CURRENCY"
-
-
-def _trade_date(raw: str) -> date:
-    try:
-        return datetime.fromisoformat(raw.replace("Z", "+00:00")).date()
-    except ValueError as exc:
-        raise ParseError(f"unparseable transaction time {raw!r}") from exc
 
 
 def rows_from_trades(trades: list[Trade], *, account: str) -> list[TransactionRow]:
@@ -46,51 +36,6 @@ def rows_from_trades(trades: list[Trade], *, account: str) -> list[TransactionRo
         )
         for t in trades
     ]
-
-
-def trades_from_transactions(
-    payload: list[dict], *, account: str
-) -> list[TransactionRow]:
-    """Convert Schwab's transaction JSON into ledger rows.
-
-    Direction comes from the sign of the security leg, never from a label:
-    Schwab reports a sale as a negative amount and does not name the side.
-    """
-    rows: list[TransactionRow] = []
-    for txn in payload:
-        if txn.get("type") != "TRADE" or txn.get("status") != "VALID":
-            continue
-        items = txn.get("transferItems") or []
-        fees = sum(
-            (Decimal(str(i.get("amount", "0"))) for i in items if i.get("feeType")),
-            ZERO,
-        )
-        for item in items:
-            instrument = item.get("instrument") or {}
-            if instrument.get("assetType") == _CURRENCY or item.get("feeType"):
-                continue
-            symbol = instrument.get("symbol")
-            amount = Decimal(str(item.get("amount", "0")))
-            if not symbol or amount == ZERO:
-                continue
-            price = item.get("price")
-            rows.append(
-                TransactionRow(
-                    account=account,
-                    trade_date=_trade_date(txn.get("tradeDate") or txn.get("time")),
-                    action="Buy" if amount > ZERO else "Sell",
-                    symbol=symbol,
-                    description=instrument.get("description") or "",
-                    quantity=abs(amount),
-                    price=Decimal(str(price)) if price is not None else None,
-                    fees=fees or None,
-                    amount=Decimal(str(txn["netAmount"]))
-                    if txn.get("netAmount") is not None else None,
-                    external_id=str(txn["activityId"])
-                    if txn.get("activityId") is not None else None,
-                )
-            )
-    return rows
 
 
 def realize_sale(

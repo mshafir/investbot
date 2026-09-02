@@ -448,7 +448,7 @@ def get_offset_plan() -> dict:
         import datetime as _dt
 
         from .cli import resolve_prices
-        from .imports import realized_summary
+        from .brokers.schwab.exports import realized_summary
         from .ledger import DEFAULT_LEDGER_PATH, Ledger
         from .tlh import harvest_candidates, offset_plan
 
