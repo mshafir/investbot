@@ -6,59 +6,6 @@ against** are recorded so the reasoning is not re-derived.
 
 ## Approved, not yet built
 
-### 1. Fill tracking in the ledger, reconciled against the API
-
-**Fixes:** the same-day-only duplicate check. Today a filled order left in
-`orders.toml` is placed again tomorrow; the workaround is a procedure
-(clear the file) standing in for a mechanism.
-
-**Shape:** `place` records every placement in the ledger (symbol, side,
-shares, limit, order id, run id) at the moment `post_once` returns. The
-duplicate check consults that table for anything not yet settled, not
-just Schwab's list for today. A `reconcile` step -- part of `sync`, or its
-own command -- matches the table against the API's order list, marks
-settled fills, and removes the matching `[[order]]` from `orders.toml` so
-the file clears itself. Settled means Schwab says `FILLED` and the trade
-date has passed.
-
-**Why the ledger:** it is the one persistent store, it already holds
-money as `TEXT`, and the fills are tax lots in waiting.
-
-### 2. Ledger staleness guard
-
-**Fixes:** tax figures computed silently on an out-of-date basis snapshot.
-On 2026-09-02 the positions export was nine fills behind and nothing
-said so.
-
-**Shape:** the ledger records the `as_of` date of the last positions
-import. `harvest`, `gains` and `plan` compare it to the most recent fill
-they know about (from the trade sync, or from item 1) and **refuse** to
-report if the export is older -- with the message "re-export positions
-from Schwab and run `import-positions`." A `--stale-ok` flag overrides
-with a loud banner.
-
-### 3. `investbot doctor`
-
-**Fixes:** the cross-file invariants that live in `tests/test_risk.py`
-marked `local_only`, which means they skip silently for every user but
-one. A user's config needs a validator, not a test.
-
-**Checks:** allowlist ⊆ policy symbols; no `hold_only` on the allowlist;
-`max_position_pct` ≥ largest class target; `max_order_value` above the
-example default; every `code`-enforced goal names an `enforced_in`; any
-quarantine date in `risk.toml` comments that has passed; token remaining;
-positions-export age (item 2); `orders.toml` non-empty while
-`execution_enabled` is true. Exit non-zero on any failure so it can run
-from cron.
-
-### 5. Audit-log reader
-
-`~/.investbot/audit.jsonl` is written and never read. `investbot audit`
-lists runs; `investbot audit --reconcile` compares each `placing` /
-`placed` pair against Schwab's order list and flags any `placing` with no
-`placed` -- the ambiguous-outcome case -- and any Schwab order with no
-audit entry. Build it before it is needed.
-
 ### 6. `min_drift` in the policy, honoured by live rebalance
 
 `rebalance.propose` is unconditional. `should_rebalance` has band
@@ -78,11 +25,24 @@ applied once; see [JUDGMENT.md](JUDGMENT.md) on graduation.
   quarter.
 - ~~**Broker abstraction.**~~ Reversed 2026-09-02, the day the repo went
   public: right call for a private tool, wrong one for contributors. Built
-  the same day; see *Done* below. Items 1, 2, 5 and 7 above are to be
-  built against it (Phase 3 of the plan) and `doctor` after (Phase 4).
+  the same day, with fill tracking, the staleness guard, the audit reader,
+  multi-account execution and `doctor` against it; see *Done* below.
 
 ## Done 2026-09-02
 
+- **Fill tracking.** `place` records every accepted order in the ledger's
+  `placements` table and refuses an order with one unsettled; `sync`
+  settles them against the broker and removes each filled `[[order]]`
+  from `orders.toml`, so the file empties itself.
+- **Ledger staleness guard.** `harvest`, `gains` and `plan` refuse when
+  the positions export predates a known fill; `--stale-ok` prints the
+  numbers under a warning.
+- **`investbot doctor`.** The cross-file invariants that lived in
+  `local_only` tests, as a command that runs on the user's machine and
+  exits non-zero for cron; `--strict` fails on warnings too.
+- **Audit-log reader.** `investbot audit` lists runs; `--reconcile` matches
+  every dangling `placing` against the broker and flags broker orders with
+  no audit record.
 - **The broker seam.** Every Schwab-specific line sits under
   `brokers/schwab/` behind `brokers.protocol.Broker`; `FakeBroker` is the
   second implementation and the test suite's only broker; a conformance

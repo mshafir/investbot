@@ -65,10 +65,13 @@ Then:
 uv run investbot auth          # one-time browser login; token lasts 7 days
 uv run investbot positions     # confirm it can see your accounts
 uv run investbot drift         # how far each class is from target
+uv run investbot doctor        # portfolio.toml and risk.toml agree; nothing is stale
 ```
 
 Edit `portfolio.toml` to describe what you actually intend. The example
-targets are illustrative and the goals are examples of the shape.
+targets are illustrative and the goals are examples of the shape. Run
+`doctor` after every edit to either file; it exits non-zero on a
+cross-file mistake, so it can also run from cron.
 
 ## The commands
 

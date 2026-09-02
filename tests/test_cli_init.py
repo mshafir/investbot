@@ -79,3 +79,83 @@ def test_the_repo_ships_every_example_init_needs():
     for name in EXAMPLES:
         assert (ROOT / f"{name}.example.toml").exists()
     assert (ROOT / ".env.example").exists()
+
+
+# --- investbot doctor ----------------------------------------------------------
+
+import datetime as dt  # noqa: E402
+from decimal import Decimal  # noqa: E402
+
+from investbot.brokers.fake import FakeBroker  # noqa: E402
+from investbot.errors import TokenMissingError  # noqa: E402
+from investbot.policy import AllocationPolicy, AssetClass  # noqa: E402
+from investbot.risk import RiskLimits  # noqa: E402
+
+POLICY = AllocationPolicy(
+    classes=(AssetClass("equity", Decimal("0.60"), ("VTI",)),
+             AssetClass("bonds", Decimal("0.40"), ("BND",))),
+    registrations={}, cash_equivalents=frozenset(), cash_yields={},
+    candidates=(), min_order_value=Decimal("50"),
+)
+
+
+def limits(**kw):
+    base = dict(
+        allowed_symbols=frozenset({"VTI"}), allowed_asset_types=frozenset({"EQUITY"}),
+        max_order_value=Decimal("20000"), max_position_pct=Decimal("0.65"),
+        max_orders_per_day=5, allow_options=False, allow_margin=False, allow_short=False,
+    )
+    base.update(kw)
+    return RiskLimits(**base)
+
+
+def _healthy(monkeypatch, tmp_path, lim=None, broker=None):
+    monkeypatch.setattr(cli, "_load_policy", lambda p: POLICY)
+    monkeypatch.setattr(cli, "load_limits", lambda p: lim or limits())
+    monkeypatch.setattr(cli, "_broker", lambda: broker or FakeBroker(
+        now=dt.datetime.now(dt.timezone.utc)))
+    (tmp_path / "risk.toml").write_text("allowed_symbols = [\"VTI\"]\n")
+    return ["--risk", str(tmp_path / "risk.toml"), "--ledger", str(tmp_path / "l.db"),
+            "--orders", str(tmp_path / "orders.toml")]
+
+
+def test_doctor_on_a_healthy_install_exits_zero(monkeypatch, tmp_path):
+    args = _healthy(monkeypatch, tmp_path)
+    result = runner.invoke(cli.app, ["doctor", *args])
+    assert result.exit_code == 0, result.output
+    levels = [line.split()[0] for line in result.output.splitlines() if line.strip()][:-1]
+    assert levels and set(levels) == {"ok"}
+    assert "0 failed, 0 warned" in result.output
+
+
+def test_doctor_fails_on_an_allowlisted_symbol_the_policy_does_not_map(monkeypatch, tmp_path):
+    args = _healthy(monkeypatch, tmp_path, lim=limits(allowed_symbols=frozenset({"VTI", "TSLA"})))
+    result = runner.invoke(cli.app, ["doctor", *args])
+    assert result.exit_code == 1
+    assert "fail" in result.output and "allowlist_in_policy" in result.output
+    assert "TSLA" in result.output
+
+
+def test_doctor_runs_offline_checks_when_not_authorised(monkeypatch, tmp_path):
+    def boom():
+        raise TokenMissingError("no token")
+
+    args = _healthy(monkeypatch, tmp_path)
+    monkeypatch.setattr(cli, "_broker", boom)
+    result = runner.invoke(cli.app, ["doctor", *args])
+    assert result.exit_code == 0, result.output
+    assert "warn" in result.output and "token_life" in result.output
+    assert "allowlist_in_policy" in result.output
+
+
+def test_doctor_strict_turns_warnings_into_failure(monkeypatch, tmp_path):
+    args = _healthy(monkeypatch, tmp_path, lim=limits(max_order_value=Decimal("5000")))
+    assert runner.invoke(cli.app, ["doctor", *args]).exit_code == 0
+    assert runner.invoke(cli.app, ["doctor", *args, "--strict"]).exit_code == 1
+
+
+def test_doctor_reads_quarantine_notes_from_the_risk_file(monkeypatch, tmp_path):
+    args = _healthy(monkeypatch, tmp_path)
+    (tmp_path / "risk.toml").write_text('# ICLN off until 2020-01-01\nallowed_symbols = ["VTI"]\n')
+    result = runner.invoke(cli.app, ["doctor", *args])
+    assert "expired_quarantines" in result.output and "2020-01-01" in result.output

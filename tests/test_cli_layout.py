@@ -9,7 +9,7 @@ import pytest
 
 
 @pytest.mark.parametrize("module,commands", [
-    ("auth", {"auth", "init", "token"}),
+    ("auth", {"auth", "init", "token", "doctor"}),
     ("inspect", {"positions", "balances", "allocation", "quotes", "drift",
                  "expenses", "substitutes"}),
     ("backtest", {"backtest"}),
@@ -47,4 +47,4 @@ def test_every_command_is_in_exactly_one_module():
 
     names = [c.callback.__name__ for c in cli.app.registered_commands]
     assert len(names) == len(set(names))
-    assert len(names) == 29, names  # 28 at the split, plus `audit`
+    assert len(names) == 30, names  # 28 at the split, plus `audit` and `doctor`
