@@ -112,3 +112,67 @@ def parse_orders(text: str) -> list[OrderRequest]:
 
 def load_orders(path: Path | str) -> list[OrderRequest]:
     return parse_orders(Path(path).read_text())
+
+
+# -- clearing settled orders -------------------------------------------------
+
+
+def _tables(lines: list[str]) -> list[tuple[int, int]]:
+    """(start, end) line ranges of each [[order]] table, end exclusive.
+
+    A table runs from its header to the line before the next header or EOF;
+    trailing blank lines and comments belong to the NEXT block, so a
+    removal leaves the author's notes where they were.
+    """
+    starts = [i for i, line in enumerate(lines) if line.strip() == "[[order]]"]
+    ranges = []
+    for n, start in enumerate(starts):
+        end = starts[n + 1] if n + 1 < len(starts) else len(lines)
+        while end > start + 1 and (
+            not lines[end - 1].strip() or lines[end - 1].lstrip().startswith("#")
+        ):
+            end -= 1
+        ranges.append((start, end))
+    return ranges
+
+
+def _remove_where(path: Path | str, matches) -> bool:
+    path = Path(path)
+    lines = path.read_text().splitlines(keepends=True)
+    for start, end in _tables(lines):
+        block = "".join(lines[start:end])
+        try:
+            (order,) = parse_orders(block)
+        except (ValueError, tomllib.TOMLDecodeError):
+            continue
+        if matches(order):
+            del lines[start:end]
+            path.write_text("".join(lines))
+            return True
+    return False
+
+
+def remove(path: Path | str, *, symbol: str, side: str, notional: Decimal) -> bool:
+    """Delete the first [[order]] table matching all three fields, leaving
+    every comment and every other table untouched. False if none matched."""
+    return _remove_where(
+        path,
+        lambda o: (o.symbol, o.side, o.notional) == (symbol, side, notional),
+    )
+
+
+def remove_nearest(
+    path: Path | str, *, symbol: str, side: str, at_least: Decimal, within: Decimal
+) -> bool:
+    """Delete the table a fill came from, by (symbol, side) and a notional
+    in [at_least, at_least + within).
+
+    The file's notional is what the author wrote; the fill is that rounded
+    DOWN to whole shares. So the table is the one at or above the fill and
+    less than one share's price above it.
+    """
+    return _remove_where(
+        path,
+        lambda o: (o.symbol, o.side) == (symbol, side)
+        and at_least <= o.notional < at_least + within,
+    )

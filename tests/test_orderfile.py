@@ -149,3 +149,83 @@ def test_load_orders_reads_a_file(tmp_path):
     path = tmp_path / "orders.toml"
     path.write_text('[[order]]\nsymbol="VSGX"\nside="BUY"\nnotional="9000"\n')
     assert load_orders(path)[0].symbol == "VSGX"
+
+
+# --- removing a table once its order has settled --------------------------
+
+from investbot.orderfile import remove, remove_nearest  # noqa: E402
+
+TWO = '''# header comment
+[[order]]
+symbol   = "TIP"
+side     = "BUY"
+notional = "322.45"
+reason   = "proof"
+
+# between
+[[order]]
+symbol   = "VSGX"
+side     = "BUY"
+notional = "9000"
+# trailing
+'''
+
+
+def test_remove_deletes_only_the_matching_table(tmp_path):
+    p = tmp_path / "o.toml"
+    p.write_text(TWO)
+    assert remove(p, symbol="TIP", side="BUY", notional=Decimal("322.45"))
+    text = p.read_text()
+    assert "# header comment" in text and "# between" in text and "# trailing" in text
+    assert "TIP" not in text
+    assert [o.symbol for o in parse_orders(text)] == ["VSGX"]
+
+
+def test_remove_returns_false_when_nothing_matches(tmp_path):
+    p = tmp_path / "o.toml"
+    p.write_text(TWO)
+    assert remove(p, symbol="GLDM", side="BUY", notional=Decimal("1")) is False
+    assert p.read_text() == TWO
+
+
+def test_remove_matches_on_all_three_fields(tmp_path):
+    """Two TIP buys of different size are different orders."""
+    p = tmp_path / "o.toml"
+    p.write_text(TWO)
+    assert remove(p, symbol="TIP", side="BUY", notional=Decimal("999")) is False
+    assert remove(p, symbol="TIP", side="SELL", notional=Decimal("322.45")) is False
+
+
+def test_remove_the_last_table_leaves_a_parseable_file(tmp_path):
+    p = tmp_path / "o.toml"
+    p.write_text(TWO)
+    assert remove(p, symbol="VSGX", side="BUY", notional=Decimal("9000"))
+    assert [o.symbol for o in parse_orders(p.read_text())] == ["TIP"]
+    assert "# trailing" in p.read_text()
+
+
+def test_remove_nearest_matches_the_notional_the_author_wrote(tmp_path):
+    """The author wrote 9000; 108 shares at 82.85 is 8,947.80. One more
+    share would have cost 82.85, so anything under that gap is this order."""
+    p = tmp_path / "o.toml"
+    p.write_text(TWO)
+    assert remove_nearest(p, symbol="VSGX", side="BUY",
+                          at_least=Decimal("8947.80"), within=Decimal("82.85"))
+    assert [o.symbol for o in parse_orders(p.read_text())] == ["TIP"]
+
+
+def test_remove_nearest_refuses_a_fill_too_small_for_the_table(tmp_path):
+    """100 shares at 82.85 is 8,285; the 9000 table is not that order."""
+    p = tmp_path / "o.toml"
+    p.write_text(TWO)
+    assert remove_nearest(p, symbol="VSGX", side="BUY",
+                          at_least=Decimal("8285.00"), within=Decimal("82.85")) is False
+    assert p.read_text() == TWO
+
+
+def test_remove_nearest_refuses_a_notional_below_the_fill(tmp_path):
+    """A table smaller than what was placed cannot be the one that placed it."""
+    p = tmp_path / "o.toml"
+    p.write_text(TWO)
+    assert remove_nearest(p, symbol="TIP", side="BUY",
+                          at_least=Decimal("400"), within=Decimal("106.83")) is False
