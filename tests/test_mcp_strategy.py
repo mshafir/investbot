@@ -37,10 +37,10 @@ def account():
 
 
 def patch(monkeypatch, **overrides):
-    fake = SimpleNamespace(get_accounts=lambda: [account()], get_quotes=lambda s: [])
+    fake = SimpleNamespace(accounts=lambda: [account()], quotes=lambda s: {})
     for k, v in overrides.items():
         setattr(fake, k, v)
-    monkeypatch.setattr(mcp_server, "_get_client", lambda: fake)
+    monkeypatch.setattr(mcp_server, "_get_broker", lambda: fake)
     monkeypatch.setattr(mcp_server, "_policy", lambda: POLICY)
 
 
@@ -70,7 +70,7 @@ def test_errors_are_returned_not_raised(monkeypatch):
     def boom():
         raise InvestbotError("policy missing")
 
-    patch(monkeypatch, get_accounts=boom)
+    patch(monkeypatch, accounts=boom)
     assert "error" in mcp_server.get_drift()
 
 

@@ -36,15 +36,17 @@ from .analytics import (
     concentration,
     largest_movers,
 )
-from .client import InvestbotClient
+from .brokers import load_broker
+from .brokers.protocol import Broker
 from .config import load_settings
 from .errors import InvestbotError
 
 server = MCPServer(name="investbot", version="0.1.0")
 
 
-def _get_client() -> InvestbotClient:
-    return InvestbotClient.from_settings(load_settings())
+def _get_broker() -> Broker:
+    """The configured connector. Which one is Settings.broker's decision."""
+    return load_broker(load_settings())
 
 
 def _f(value: Decimal) -> float:
@@ -62,10 +64,10 @@ def _handle(fn):
 
 @server.tool()
 def token_status() -> dict:
-    """Report how much life the Schwab refresh token has left."""
+    """Report how much life the broker credential has left."""
 
     def run():
-        status = _get_client().token_status()
+        status = _get_broker().token_status()
         return {
             "expires_at": status.expires_at.isoformat(),
             "hours_remaining": status.remaining.total_seconds() / 3600,
@@ -106,7 +108,7 @@ def get_positions() -> dict:
                         )
                     ],
                 }
-                for account in _get_client().get_accounts()
+                for account in _get_broker().accounts()
             ]
         }
 
@@ -128,7 +130,7 @@ def get_balances() -> dict:
                     "buying_power": _f(account.balances.buying_power),
                     "cash_drag": _f(cash_drag(account)),
                 }
-                for account in _get_client().get_accounts()
+                for account in _get_broker().accounts()
             ]
         }
 
@@ -141,7 +143,7 @@ def get_allocation() -> dict:
 
     def run():
         accounts = []
-        for account in _get_client().get_accounts():
+        for account in _get_broker().accounts():
             accounts.append(
                 {
                     "account": account.display_number,
@@ -167,20 +169,21 @@ def get_allocation() -> dict:
 
 @server.tool()
 def get_quotes(symbols: list[str]) -> dict:
-    """Live quotes for the given symbols. Requires the Market Data entitlement."""
+    """Live tradable quotes for the given symbols. Requires the Market Data
+    entitlement. A symbol the broker cannot quote is simply absent."""
 
     def run():
         return {
             "quotes": [
                 {
                     "symbol": q.symbol,
-                    "last_price": _f(q.last_price),
-                    "bid_price": _f(q.bid_price),
-                    "ask_price": _f(q.ask_price),
-                    "net_percent_change": _f(q.net_percent_change),
-                    "total_volume": q.total_volume,
+                    "bid_price": _f(q.bid),
+                    "ask_price": _f(q.ask),
+                    "mid_price": _f(q.mid),
+                    "spread_bp": _f(q.spread_bp),
+                    "quote_time": q.quote_time.isoformat(),
                 }
-                for q in _get_client().get_quotes(symbols)
+                for q in _get_broker().quotes(symbols).values()
             ]
         }
 
@@ -198,7 +201,7 @@ def get_drift() -> dict:
     def run():
         policy = _policy()
         accounts = []
-        for account in _get_client().get_accounts():
+        for account in _get_broker().accounts():
             state = state_from_account(account, as_of=_dt.date.today())
             if state.total_value() == Decimal("0"):
                 continue
@@ -257,7 +260,7 @@ def get_expense_analysis() -> dict:
 
     def run():
         accounts = []
-        for account in _get_client().get_accounts():
+        for account in _get_broker().accounts():
             if not account.positions:
                 continue
             total = sum((p.market_value for p in account.positions), Decimal("0"))
@@ -294,7 +297,7 @@ def find_substitutes(symbol: str) -> dict:
         policy = _policy()
         universe = sorted(set(policy.symbols()) | set(policy.candidates) | {symbol})
         position_value, registration = 0.0, "taxable"
-        for account in _get_client().get_accounts():
+        for account in _get_broker().accounts():
             for position in account.positions:
                 if position.symbol == symbol:
                     position_value = _f(position.market_value)
@@ -334,7 +337,7 @@ def get_sector_exposure() -> dict:
     def run():
         holdings: dict[str, Decimal] = {}
         total = Decimal("0")
-        for account in _get_client().get_accounts():
+        for account in _get_broker().accounts():
             for position in account.positions:
                 holdings[position.symbol] = (
                     holdings.get(position.symbol, Decimal("0"))
@@ -378,7 +381,7 @@ def get_harvest_candidates(min_loss: str = "100") -> dict:
         from .tlh import harvest_candidates
 
         policy = _policy()
-        accounts = _get_client().get_accounts()
+        accounts = _get_broker().accounts()
         prices = {}
         for account in accounts:
             for position in account.positions:
@@ -453,7 +456,7 @@ def get_offset_plan() -> dict:
         from .tlh import harvest_candidates, offset_plan
 
         policy = _policy()
-        accounts = _get_client().get_accounts()
+        accounts = _get_broker().accounts()
         today = _dt.date.today()
         live, quantities = {}, {}
         for account in accounts:
@@ -572,7 +575,7 @@ def _weights_and_policy() -> tuple[dict[str, float], dict[str, str]]:
     """Portfolio weights by symbol, plus single-asset declarations."""
     holdings: dict[str, Decimal] = {}
     total = Decimal("0")
-    for account in _get_client().get_accounts():
+    for account in _get_broker().accounts():
         for position in account.positions:
             holdings[position.symbol] = (
                 holdings.get(position.symbol, Decimal("0")) + position.market_value

@@ -7,7 +7,7 @@ the two sources.
 """
 import pytest
 
-from investbot.client import InvestbotClient
+from investbot.brokers.schwab import SchwabBroker
 from investbot.config import load_settings
 from investbot.errors import AuthError
 from investbot.funds import profile
@@ -48,15 +48,15 @@ def test_yahoo_and_schwab_agree_on_recent_price(tmp_path):
     closes = fetch_adjusted_closes([BENCHMARK], cache_dir=tmp_path)
     yahoo_price = float(closes[BENCHMARK].dropna().iloc[-1])
 
-    client = InvestbotClient.from_settings(load_settings())
+    broker = SchwabBroker.from_settings(load_settings())
     try:
-        quotes = client.get_quotes([BENCHMARK])
+        quotes = broker.quotes([BENCHMARK])
     except AuthError:
         pytest.skip("Market Data entitlement not approved.")
-    if not quotes:
+    if BENCHMARK not in quotes:
         pytest.skip("No quote returned.")
 
-    schwab_price = float(quotes[0].last_price)
+    schwab_price = float(quotes[BENCHMARK].mid)
     assert schwab_price > 0
     ratio = yahoo_price / schwab_price
     assert 0.80 < ratio < 1.20, (

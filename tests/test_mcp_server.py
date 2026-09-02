@@ -6,9 +6,9 @@ from types import SimpleNamespace
 import pytest
 
 from investbot import mcp_server
-from investbot.brokers.schwab.auth import TokenStatus
+from investbot.brokers.protocol import TokenStatus, TradableQuote
 from investbot.errors import TokenExpiredError
-from investbot.models import Account, Balances, Instrument, Position, Quote
+from investbot.models import Account, Balances, Instrument, Position
 
 UTC = dt.timezone.utc
 
@@ -36,10 +36,11 @@ def sample_account():
 
 def patch_client(monkeypatch, **overrides):
     fake = SimpleNamespace(
-        get_accounts=lambda: [sample_account()],
-        get_quotes=lambda symbols: [
-            Quote(symbol="VTI", last_price=Decimal("250.25"))
-        ],
+        accounts=lambda: [sample_account()],
+        quotes=lambda symbols: {
+            "VTI": TradableQuote("VTI", Decimal("250.20"), Decimal("250.25"),
+                                 dt.datetime(2026, 9, 2, 15, 0, tzinfo=UTC))
+        },
         token_status=lambda: TokenStatus(
             age=dt.timedelta(days=1),
             expires_at=dt.datetime.now(UTC) + dt.timedelta(days=6),
@@ -48,7 +49,7 @@ def patch_client(monkeypatch, **overrides):
     )
     for key, value in overrides.items():
         setattr(fake, key, value)
-    monkeypatch.setattr(mcp_server, "_get_client", lambda: fake)
+    monkeypatch.setattr(mcp_server, "_get_broker", lambda: fake)
     return fake
 
 
@@ -86,7 +87,7 @@ def test_errors_are_returned_not_raised(monkeypatch):
     def boom():
         raise TokenExpiredError("token is dead")
 
-    patch_client(monkeypatch, get_accounts=boom)
+    patch_client(monkeypatch, accounts=boom)
     result = mcp_server.get_positions()
     assert "error" in result
     assert "token is dead" in result["error"]
@@ -114,10 +115,13 @@ def test_balances_tool_reports_cash_drag(monkeypatch):
     assert result["accounts"][0]["cash_drag"] == pytest.approx(0.1)
 
 
-def test_quotes_tool_returns_prices(monkeypatch):
+def test_quotes_tool_returns_bid_and_ask(monkeypatch):
     patch_client(monkeypatch)
     result = mcp_server.get_quotes(["VTI"])
-    assert result["quotes"][0]["last_price"] == pytest.approx(250.25)
+    (q,) = result["quotes"]
+    assert q["bid_price"] == pytest.approx(250.20)
+    assert q["ask_price"] == pytest.approx(250.25)
+    assert q["quote_time"].startswith("2026-09-02")
 
 
 def test_server_registers_the_core_read_tools():

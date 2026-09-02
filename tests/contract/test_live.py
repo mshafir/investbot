@@ -9,7 +9,9 @@ It only reads; it never places an order.
 """
 import pytest
 
-from investbot.client import InvestbotClient
+import datetime as dt
+
+from investbot.brokers.schwab import SchwabBroker
 from investbot.config import load_settings
 from investbot.errors import AuthError
 
@@ -18,7 +20,10 @@ pytestmark = pytest.mark.contract
 
 @pytest.fixture(scope="module")
 def client():
-    return InvestbotClient.from_settings(load_settings())
+    return SchwabBroker.from_settings(load_settings())
+
+
+SINCE = dt.date.today() - dt.timedelta(days=59)
 
 
 def test_token_is_still_valid(client):
@@ -27,14 +32,14 @@ def test_token_is_still_valid(client):
 
 
 def test_account_refs_parse(client):
-    refs = client.get_account_refs()
+    refs = client.account_refs()
     assert refs, "No linked accounts returned."
     assert all(ref.hash_value for ref in refs)
 
 
 def test_accounts_and_positions_still_parse(client):
     """Fails if Schwab renamed a field our models depend on."""
-    accounts = client.get_accounts()
+    accounts = client.accounts()
     assert accounts
     for account in accounts:
         assert account.balances.liquidation_value is not None
@@ -45,23 +50,23 @@ def test_accounts_and_positions_still_parse(client):
 
 def test_orders_endpoint_accepts_our_date_range(client):
     """Regression: this endpoint 400s when the date range is omitted."""
-    account_hash = client.get_account_refs()[0].hash_value
-    assert isinstance(client.get_orders(account_hash), list)
+    ref = client.account_refs()[0]
+    assert isinstance(client.orders(ref, since=SINCE), list)
 
 
 def test_transactions_endpoint_accepts_our_date_range(client):
-    account_hash = client.get_account_refs()[0].hash_value
-    assert isinstance(client.get_transactions(account_hash), list)
+    ref = client.account_refs()[0]
+    assert isinstance(client.transactions(ref, since=SINCE), list)
 
 
 def test_quotes_still_parse(client):
     """Skips cleanly if the app lacks the Market Data entitlement."""
-    accounts = client.get_accounts()
+    accounts = client.accounts()
     symbols = [p.symbol for a in accounts for p in a.positions][:5]
     if not symbols:
         pytest.skip("No positions to quote.")
     try:
-        quotes = client.get_quotes(symbols)
+        quotes = client.quotes(symbols)
     except AuthError:
         pytest.skip("Market Data entitlement not approved for this app.")
-    assert quotes
+    assert quotes, "no tradable quote parsed for any held symbol"
