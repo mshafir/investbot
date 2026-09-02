@@ -10,9 +10,10 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
-from .brokers.protocol import Trade
+from .brokers.protocol import OrderRecord, Trade
 from .errors import ParseError
-from .ledger import Lot, RealizedLot, TransactionRow
+from .ledger import Lot, PlacementRow, RealizedLot, TransactionRow
+from .reconcile import DEAD_STATUSES
 from .tlh import resolve_basis
 
 ZERO = Decimal("0")
@@ -36,6 +37,35 @@ def rows_from_trades(trades: list[Trade], *, account: str) -> list[TransactionRo
         )
         for t in trades
     ]
+
+
+def settle_placements(
+    unsettled: list[PlacementRow], records: list[OrderRecord], *, today: date
+) -> list[tuple[PlacementRow, str]]:
+    """Which placements the broker's record has closed out, and how.
+
+    Settled means FILLED with the entry date passed -- a same-day fill could
+    still be partially reversed -- or dead (canceled, rejected, expired,
+    replaced), which settles immediately because nothing more can happen.
+    A placement with no order id, or one the broker does not list, stays
+    open for a person to look at.
+    """
+    by_id: dict[int, OrderRecord] = {}
+    for record in records:
+        if record.order_id is not None:
+            by_id.setdefault(record.order_id, record)
+    settled: list[tuple[PlacementRow, str]] = []
+    for placement in unsettled:
+        if placement.order_id is None:
+            continue
+        record = by_id.get(placement.order_id)
+        if record is None:
+            continue
+        if record.status in DEAD_STATUSES:
+            settled.append((placement, record.status))
+        elif record.status == "FILLED" and record.entered is not None and record.entered < today:
+            settled.append((placement, "FILLED"))
+    return settled
 
 
 def realize_sale(

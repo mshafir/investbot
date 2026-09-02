@@ -12,6 +12,10 @@
 #
 # Orders are processed in file order, so put the smallest first when you
 # are proving the path.
+#
+# `investbot sync` removes an order from this file once the broker reports
+# it filled on a past day, and refuses to re-place one it has recorded but
+# not yet settled. Anything still here after a sync is still owed.
 
 [[order]]
 symbol   = "TIP"

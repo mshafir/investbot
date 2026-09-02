@@ -1,5 +1,6 @@
 """The tax-lot ledger: importing exports, harvesting, and syncing."""
 import datetime as _dt
+from pathlib import Path
 from decimal import Decimal
 
 import typer
@@ -18,7 +19,10 @@ from investbot.brokers.schwab.exports import (
     position_lots,
 )
 from investbot.ledger import DEFAULT_LEDGER_PATH, GRANULARITY_POSITION, Ledger
-from investbot.sync import apply_trade, realize_sale, reconcile_lots, rows_from_trades
+from investbot import orderfile
+from investbot.sync import (
+    apply_trade, realize_sale, reconcile_lots, rows_from_trades, settle_placements,
+)
 from investbot.tlh import harvest_candidates, offset_plan, realized_summary
 
 
@@ -428,6 +432,40 @@ def gains(
 
 
 
+def _settle(ledger, broker, refs: dict, orders_path: str) -> None:
+    unsettled = ledger.unsettled_placements()
+    if not unsettled:
+        return
+    today = _dt.date.today()
+    since = min(p.placed_at.date() for p in unsettled)
+    records = []
+    for last_four in sorted({p.account for p in unsettled}):
+        ref = refs.get(last_four)
+        if ref is not None:
+            records.extend(broker.orders(ref, since=since))
+    now = _dt.datetime.now(_dt.timezone.utc)
+    settled = settle_placements(unsettled, records, today=today)
+    for placement, status in settled:
+        ledger.settle_placement(placement.order_id, status=status, settled_at=now)
+        cleared = False
+        if status == "FILLED" and Path(orders_path).exists():
+            cleared = orderfile.remove_nearest(
+                orders_path, symbol=placement.symbol, side=placement.side,
+                at_least=placement.shares * placement.limit_price,
+                within=placement.limit_price,
+            )
+        note = f"  (removed from {orders_path})" if cleared else ""
+        typer.echo(
+            f"  settled  {placement.symbol:<8}{status:<10}order {placement.order_id}{note}"
+        )
+    remaining = len(unsettled) - len(settled)
+    if remaining:
+        typer.echo(
+            f"  {remaining} placement(s) still unsettled: the broker has not yet "
+            f"reported them filled on a past day, or reports no such order."
+        )
+
+
 @app.command()
 def sync(
     policy_path: str = typer.Option("portfolio.toml", "--policy"),
@@ -442,6 +480,10 @@ def sync(
         help="Close out lots for positions sold outside investbot.",
     ),
     ledger_path: str = typer.Option(str(DEFAULT_LEDGER_PATH), "--ledger"),
+    orders_path: str = typer.Option(
+        "orders.toml", "--orders",
+        help="Orders file to clear settled placements from.",
+    ),
 ) -> None:
     """Pull recent trades from the API and reconcile the ledger against them.
 
@@ -484,6 +526,11 @@ def sync(
             added += ledger.record_transactions(rows)
 
         typer.echo(f"Synced trades: {added} new.")
+
+        # Settle what `place` recorded against the broker's own order list,
+        # and clear each settled fill from the orders file so the file
+        # empties itself. Anything still in the file after this is still owed.
+        _settle(ledger, broker, refs, orders_path)
 
         # Apply each fill to the lot ledger. Reconciling only when a position
         # disappears misses every partial sale and every buy, and a ledger
