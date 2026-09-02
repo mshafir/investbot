@@ -61,7 +61,7 @@ def plan(
     This refuses that combination instead of quietly producing it.
     """
     policy = _cli._load_policy(policy_path)
-    accounts = _cli._client().get_accounts()
+    accounts = _cli._broker().accounts()
     account = max(accounts, key=lambda a: a.balances.liquidation_value)
     today = _dt.date.today()
     quantities = _cli.live_quantities(accounts)

@@ -223,19 +223,19 @@ def execute(
 
 @app.command()
 def orders() -> None:
-    """Show recent orders as Schwab records them."""
-    client = _cli._client()
-    for ref in client.get_account_refs():
-        found = client.get_orders(ref.hash_value)
+    """Show recent orders as the broker records them."""
+    broker = _cli._broker()
+    since = _dt.date.today() - _dt.timedelta(days=59)
+    for ref in broker.account_refs():
+        found = broker.orders(ref, since=since)
         typer.echo(f"\nAccount {ref.display_number}")
         if not found:
             typer.echo("  (no orders in the last 59 days)")
             continue
-        for entry in found[:20]:
-            leg = (entry.get("orderLegCollection") or [{}])[0]
-            symbol = (leg.get("instrument") or {}).get("symbol", "?")
+        for rec in found[:20]:
+            entered = rec.entered.isoformat() if rec.entered else "?"
+            order_id = rec.order_id if rec.order_id is not None else "?"
             typer.echo(
-                f"  {str(entry.get('enteredTime', '?'))[:10]}  "
-                f"{entry.get('status', '?'):<12}{leg.get('instruction', '?'):<6}"
-                f"{symbol:<8}{leg.get('quantity', '?')}"
+                f"  {entered}  {rec.status:<10}{rec.side:<6}{rec.symbol:<8}"
+                f"{rec.quantity:>10,.4f}  [order {order_id}]"
             )

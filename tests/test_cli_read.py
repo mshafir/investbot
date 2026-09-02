@@ -4,7 +4,10 @@ from types import SimpleNamespace
 from typer.testing import CliRunner
 
 from investbot import cli
-from investbot.models import Account, Balances, Instrument, Position, Quote
+import datetime as dt
+
+from investbot.brokers.protocol import TradableQuote
+from investbot.models import Account, Balances, Instrument, Position
 
 runner = CliRunner()
 
@@ -35,13 +38,10 @@ def sample_account():
 
 def patch_client(monkeypatch, accounts=None, quotes=None):
     fake = SimpleNamespace(
-        get_accounts=lambda: accounts if accounts is not None else [sample_account()],
-        get_quotes=lambda symbols: quotes or [],
+        accounts=lambda: accounts if accounts is not None else [sample_account()],
+        quotes=lambda symbols: quotes or {},
     )
-    monkeypatch.setattr(cli, "load_settings", lambda: SimpleNamespace())
-    monkeypatch.setattr(
-        cli.InvestbotClient, "from_settings", staticmethod(lambda s: fake)
-    )
+    monkeypatch.setattr(cli, "_broker", lambda: fake)
     return fake
 
 
@@ -95,12 +95,13 @@ def test_empty_portfolio_does_not_crash(monkeypatch):
         assert result.exit_code == 0, f"{command} crashed on an empty account"
 
 
-def test_quotes_command_prints_prices(monkeypatch):
+def test_quotes_command_prints_bid_and_ask(monkeypatch):
+    now = dt.datetime(2026, 9, 2, 15, 0, tzinfo=dt.timezone.utc)
     patch_client(
         monkeypatch,
-        quotes=[Quote(symbol="VTI", last_price=Decimal("250.25"),
-                      net_percent_change=Decimal("1.5"))],
+        quotes={"VTI": TradableQuote("VTI", Decimal("250.20"), Decimal("250.25"), now)},
     )
-    result = runner.invoke(cli.app, ["quotes", "VTI"])
+    result = runner.invoke(cli.app, ["quotes", "VTI", "NOPE"])
     assert result.exit_code == 0
-    assert "VTI" in result.stdout and "250.25" in result.stdout
+    assert "VTI" in result.stdout and "250.25" in result.stdout and "250.20" in result.stdout
+    assert "NOPE" in result.stdout and "no quote" in result.stdout

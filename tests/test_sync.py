@@ -5,7 +5,10 @@ import pytest
 
 from investbot.errors import ParseError
 from investbot.ledger import CONFIDENCE_EXACT, Ledger, Lot
-from investbot.sync import realize_sale, reconcile_lots, trades_from_transactions
+from investbot.brokers.protocol import Trade
+from investbot.sync import (
+    realize_sale, reconcile_lots, rows_from_trades, trades_from_transactions,
+)
 
 SALE = {
     "activityId": 100000000001,
@@ -36,6 +39,15 @@ BUY = {
          "positionEffect": "OPENING"},
     ],
 }
+
+
+def test_rows_carry_the_account_and_map_side_to_action():
+    t = Trade("1", "XLK", "", "Sell", Decimal("500"), Decimal("180"), Decimal("2.1"),
+              Decimal("89997.90"), dt.date(2026, 8, 24))
+    (row,) = rows_from_trades([t], account="6789")
+    assert row.account == "6789" and row.action == "Sell" and row.external_id == "1"
+    assert row.quantity == Decimal("500") and row.fees == Decimal("2.1")
+    assert row.amount == Decimal("89997.90") and row.trade_date == dt.date(2026, 8, 24)
 
 
 def test_a_sale_becomes_a_transaction_row():

@@ -12,6 +12,8 @@ class Settings(BaseSettings):
         env_file=".env", env_file_encoding="utf-8", extra="ignore"
     )
 
+    #: Which connector in brokers.REGISTRY talks to the brokerage.
+    broker: str = "schwab"
     schwab_app_key: str
     schwab_app_secret: str
     schwab_callback_url: str = "https://127.0.0.1:8182"

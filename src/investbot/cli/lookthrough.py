@@ -17,7 +17,7 @@ def sector_exposure_command() -> None:
     """Look-through sector weights across every account."""
     holdings: dict[str, Decimal] = {}
     total = Decimal("0")
-    for account in _cli._client().get_accounts():
+    for account in _cli._broker().accounts():
         for position in account.positions:
             holdings[position.symbol] = (
                 holdings.get(position.symbol, Decimal("0")) + position.market_value
@@ -55,7 +55,7 @@ def _portfolio_weights(policy) -> tuple[dict[str, float], dict[str, Decimal]]:
     """
     values: dict[str, Decimal] = {}
     total = Decimal("0")
-    for account in _cli._client().get_accounts():
+    for account in _cli._broker().accounts():
         for position in account.positions:
             values[position.symbol] = (
                 values.get(position.symbol, Decimal("0")) + position.market_value

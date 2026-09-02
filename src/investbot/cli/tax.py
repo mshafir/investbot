@@ -19,7 +19,7 @@ from investbot.imports import (
     realized_summary,
 )
 from investbot.ledger import DEFAULT_LEDGER_PATH, GRANULARITY_POSITION, Ledger
-from investbot.sync import apply_trade, realize_sale, reconcile_lots, trades_from_transactions
+from investbot.sync import apply_trade, realize_sale, reconcile_lots, rows_from_trades
 from investbot.tlh import harvest_candidates, offset_plan
 
 
@@ -34,8 +34,8 @@ def import_transactions(
     Re-importing an overlapping date range is safe: rows merge on a natural
     key rather than accumulating duplicates.
     """
-    client = _cli._client()
-    accounts = client.get_accounts()
+    broker = _cli._broker()
+    accounts = broker.accounts()
     known = {_cli._account_last_four(a) for a in accounts}
     try:
         resolved = account or infer_account(path, known)
@@ -116,7 +116,7 @@ def harvest(
 ) -> None:
     """Report tax-loss harvest candidates. Never places an order."""
     policy = _cli._load_policy(policy_path)
-    accounts = _cli._client().get_accounts()
+    accounts = _cli._broker().accounts()
     today = _dt.date.today()
     quantities = _cli.live_quantities(accounts)
     tax_advantaged = {
@@ -223,8 +223,8 @@ def import_positions(
     individual lots, or knowing the holding period, still needs the
     lot-detail export.
     """
-    client = _cli._client()
-    accounts = client.get_accounts()
+    broker = _cli._broker()
+    accounts = broker.accounts()
     known = {_cli._account_last_four(a) for a in accounts}
     try:
         resolved = account or infer_account_from_file(path, known)
@@ -268,8 +268,8 @@ def import_realized(
     ledger_path: str = typer.Option(str(DEFAULT_LEDGER_PATH), "--ledger"),
 ) -> None:
     """Import closed lots, so harvest can say what a loss is worth this year."""
-    client = _cli._client()
-    known = {_cli._account_last_four(a) for a in client.get_accounts()}
+    broker = _cli._broker()
+    known = {_cli._account_last_four(a) for a in broker.accounts()}
     try:
         resolved = account or infer_account_from_file(path, known)
         rows = parse_realized_csv(path)
@@ -312,7 +312,7 @@ def import_lots(
     position-level basis already recorded for the same holding, which is
     what unlocks specific-lot selection and the holding period.
     """
-    accounts = _cli._client().get_accounts()
+    accounts = _cli._broker().accounts()
     known = {_cli._account_last_four(a) for a in accounts}
     try:
         resolved = account or infer_account_from_file(path, known)
@@ -366,7 +366,7 @@ def gains(
     This reports what that permission is worth. Places nothing.
     """
     policy = _cli._load_policy(policy_path)
-    accounts = _cli._client().get_accounts()
+    accounts = _cli._broker().accounts()
     today = _dt.date.today()
     quantities = _cli.live_quantities(accounts)
 
@@ -451,9 +451,9 @@ def sync(
     -- more importantly -- notices when it is not. A tax figure computed from
     a ledger that silently missed a sale is the failure this prevents.
     """
-    client = _cli._client()
-    accounts = client.get_accounts()
-    hashes = {r.display_number[-4:]: r.hash_value for r in client.get_account_refs()}
+    broker = _cli._broker()
+    accounts = broker.accounts()
+    refs = {r.display_number[-4:]: r for r in broker.account_refs()}
     policy = _cli._load_policy(policy_path)
     # A sale inside an IRA or Roth is not a taxable event: it needs no basis
     # and produces no realized row. Treating it like a taxable sale reports a
@@ -473,11 +473,14 @@ def sync(
     with Ledger(ledger_path) as ledger:
         for account in accounts:
             last_four = _cli._account_last_four(account)
-            account_hash = hashes.get(last_four)
-            if account_hash is None:
+            ref = refs.get(last_four)
+            if ref is None:
                 continue
-            rows = trades_from_transactions(
-                client.get_transactions(account_hash), account=last_four
+            # The broker clamps the window to what it can answer; Schwab
+            # covers 60 days exactly, which is the most that is ever asked.
+            rows = rows_from_trades(
+                broker.transactions(ref, since=_dt.date.today() - _dt.timedelta(days=59)),
+                account=last_four,
             )
             added += ledger.record_transactions(rows)
 

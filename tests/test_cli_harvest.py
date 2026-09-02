@@ -37,8 +37,8 @@ def patch(monkeypatch, tmp_path, lots=()):
     if lots:
         with Ledger(db) as led:
             led.record_lots(list(lots))
-    monkeypatch.setattr(cli, "_client", lambda: SimpleNamespace(
-        get_accounts=lambda: [account()]))
+    monkeypatch.setattr(cli, "_broker", lambda: SimpleNamespace(
+        accounts=lambda: [account()]))
     monkeypatch.setattr(cli, "_load_policy", lambda p: POLICY)
     return db
 

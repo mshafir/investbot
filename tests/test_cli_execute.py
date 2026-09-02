@@ -110,16 +110,26 @@ def test_orders_command_redacts_account_numbers(monkeypatch):
     """Regression: this printed the full account number."""
     from investbot.models import AccountRef
 
-    fake = SimpleNamespace(
-        get_account_refs=lambda: [
-            AccountRef(accountNumber="53986789", hashValue="ABCDEF0123456789")
-        ],
-        get_orders=lambda h: [],
-    )
-    monkeypatch.setattr(cli, "load_settings", lambda: SimpleNamespace())
-    monkeypatch.setattr(cli.InvestbotClient, "from_settings",
-                        staticmethod(lambda s: fake))
+    from investbot.brokers.fake import FakeBroker
+
+    ref = AccountRef(accountNumber="53986789", hashValue="ABCDEF0123456789")
+    monkeypatch.setattr(cli, "_broker", lambda: FakeBroker(refs=[ref]))
     result = runner.invoke(cli.app, ["orders"])
     assert result.exit_code == 0
     assert "53986789" not in result.stdout
     assert "****6789" in result.stdout
+
+
+def test_orders_command_lists_records(monkeypatch):
+    import datetime as dt
+    from decimal import Decimal as D
+
+    from investbot.brokers.fake import FakeBroker
+    from investbot.brokers.protocol import OrderRecord
+    from investbot.models import AccountRef
+
+    ref = AccountRef(accountNumber="53986789", hashValue="ABCDEF0123456789")
+    rec = OrderRecord(42, "TIP", "BUY", D("3"), "FILLED", dt.date.today())
+    monkeypatch.setattr(cli, "_broker", lambda: FakeBroker(refs=[ref], orders=[rec]))
+    out = runner.invoke(cli.app, ["orders"]).stdout
+    assert "TIP" in out and "FILLED" in out and "order 42" in out

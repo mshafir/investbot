@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
 
+from .brokers.protocol import Trade
 from .errors import ParseError
 from .ledger import Lot, RealizedLot, TransactionRow
 from .tlh import resolve_basis
@@ -25,6 +26,26 @@ def _trade_date(raw: str) -> date:
         return datetime.fromisoformat(raw.replace("Z", "+00:00")).date()
     except ValueError as exc:
         raise ParseError(f"unparseable transaction time {raw!r}") from exc
+
+
+def rows_from_trades(trades: list[Trade], *, account: str) -> list[TransactionRow]:
+    """Ledger rows for the fills a broker reported. One-to-one; the
+    connector already decided direction, fees and identity."""
+    return [
+        TransactionRow(
+            account=account,
+            trade_date=t.trade_date,
+            action=t.side,
+            symbol=t.symbol,
+            description=t.description,
+            quantity=t.quantity,
+            price=t.price,
+            fees=t.fees,
+            amount=t.amount,
+            external_id=t.external_id,
+        )
+        for t in trades
+    ]
 
 
 def trades_from_transactions(

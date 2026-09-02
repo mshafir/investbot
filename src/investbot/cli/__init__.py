@@ -15,6 +15,7 @@ from pathlib import Path
 # Names below that this module does not call itself are re-exported on
 # purpose: subcommand modules read them as `_cli.<name>` at call time so a
 # test can patch them in one place.
+from ..brokers import load_broker
 from ..brokers.schwab.auth import load_client, login, login_manual, token_status  # noqa: F401
 from ..client import InvestbotClient
 from ..config import load_settings
@@ -40,6 +41,18 @@ def _settings():
             "  2. Fill in SCHWAB_APP_KEY and SCHWAB_APP_SECRET "
             "from https://developer.schwab.com"
         )
+        raise typer.Exit(1)
+
+
+def _broker():
+    """The configured Broker, turning investbot errors into clean CLI exits.
+
+    Which connector this is comes from Settings.broker; no command names one.
+    """
+    try:
+        return load_broker(_settings())
+    except InvestbotError as exc:
+        typer.echo(str(exc))
         raise typer.Exit(1)
 
 

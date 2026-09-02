@@ -41,11 +41,11 @@ def account():
 
 def patch(monkeypatch, accounts=None):
     fake = SimpleNamespace(
-        get_accounts=lambda: accounts if accounts is not None else [account()],
-        get_quotes=lambda s: [],
+        accounts=lambda: accounts if accounts is not None else [account()],
+        quotes=lambda s: {},
     )
     monkeypatch.setattr(cli, "load_settings", lambda: SimpleNamespace())
-    monkeypatch.setattr(cli.InvestbotClient, "from_settings", staticmethod(lambda s: fake))
+    monkeypatch.setattr(cli, "_broker", lambda: fake)
     monkeypatch.setattr(cli, "load_policy", lambda p: POLICY)
 
 
@@ -76,9 +76,9 @@ def test_drift_skips_empty_accounts(monkeypatch):
 
 
 def test_missing_policy_file_gives_an_actionable_message(monkeypatch):
-    fake = SimpleNamespace(get_accounts=lambda: [account()], get_quotes=lambda s: [])
+    fake = SimpleNamespace(accounts=lambda: [account()], quotes=lambda s: {})
     monkeypatch.setattr(cli, "load_settings", lambda: SimpleNamespace())
-    monkeypatch.setattr(cli.InvestbotClient, "from_settings", staticmethod(lambda s: fake))
+    monkeypatch.setattr(cli, "_broker", lambda: fake)
 
     def missing(path):
         raise FileNotFoundError(path)
@@ -233,8 +233,8 @@ def test_substitutes_never_asks_yahoo_for_hold_only_symbols(monkeypatch):
         raise RuntimeError("stop here")
 
     monkeypatch.setattr(cli, "_load_policy", lambda p: policy)
-    monkeypatch.setattr(cli, "_client", lambda: SimpleNamespace(
-        get_accounts=lambda: [account()]))
+    monkeypatch.setattr(cli, "_broker", lambda: SimpleNamespace(
+        accounts=lambda: [account()]))
     monkeypatch.setattr(cli, "fetch_adjusted_closes", fake_closes)
     monkeypatch.setattr(cli.lookthrough, "_resolve_holdings", lambda syms: ({}, {}))
 

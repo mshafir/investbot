@@ -66,8 +66,8 @@ def patch(monkeypatch, tmp_path):
                            asset_type="COLLECTIVE_INVESTMENT")],
             account="6789", as_of=dt.date(2026, 1, 5),
         )
-    monkeypatch.setattr(cli, "_client", lambda: SimpleNamespace(
-        get_accounts=lambda: [account("123456789", "59"),
+    monkeypatch.setattr(cli, "_broker", lambda: SimpleNamespace(
+        accounts=lambda: [account("123456789", "59"),
                               account("987654321", "2812")]))
     monkeypatch.setattr(cli, "_load_policy", lambda p: POLICY)
     return db

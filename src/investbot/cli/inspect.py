@@ -20,8 +20,8 @@ from investbot.state import state_from_account
 @app.command()
 def positions() -> None:
     """List holdings across all linked accounts."""
-    client = _cli._client()
-    for account in client.get_accounts():
+    broker = _cli._broker()
+    for account in broker.accounts():
         typer.echo(f"\nAccount {account.display_number} ({account.account_type})")
         if not account.positions:
             typer.echo("  (no positions)")
@@ -41,8 +41,8 @@ def positions() -> None:
 @app.command()
 def balances() -> None:
     """Show cash, equity, and buying power per account."""
-    client = _cli._client()
-    for account in client.get_accounts():
+    broker = _cli._broker()
+    for account in broker.accounts():
         balance = account.balances
         typer.echo(f"\nAccount {account.display_number} ({account.account_type})")
         typer.echo(f"  Liquidation value : {balance.liquidation_value:>16,.2f}")
@@ -54,8 +54,8 @@ def balances() -> None:
 @app.command()
 def allocation() -> None:
     """Show allocation by symbol and by asset type."""
-    client = _cli._client()
-    for account in client.get_accounts():
+    broker = _cli._broker()
+    for account in broker.accounts():
         typer.echo(f"\nAccount {account.display_number}")
         by_symbol = allocation_by_symbol(account.positions)
         if not by_symbol:
@@ -77,12 +77,18 @@ def allocation() -> None:
 
 @app.command()
 def quotes(symbols: list[str] = typer.Argument(..., help="Ticker symbols")) -> None:
-    """Fetch live quotes. Requires the Market Data entitlement."""
-    client = _cli._client()
-    for quote in client.get_quotes(symbols):
+    """Fetch live tradable quotes. Requires the Market Data entitlement."""
+    found = _cli._broker().quotes(symbols)
+    typer.echo(f"{'SYMBOL':<10}{'BID':>12}{'ASK':>12}{'MID':>12}{'SPREAD':>9}  AS OF")
+    for symbol in symbols:
+        quote = found.get(symbol)
+        if quote is None:
+            typer.echo(f"{symbol:<10}{'no quote':>12}")
+            continue
         typer.echo(
-            f"{quote.symbol:<10}{quote.last_price:>12,.2f}"
-            f"{quote.net_percent_change:>9.2f}%"
+            f"{quote.symbol:<10}{quote.bid:>12,.2f}{quote.ask:>12,.2f}"
+            f"{quote.mid:>12,.2f}{quote.spread_bp:>7.1f}bp"
+            f"  {quote.quote_time.isoformat(timespec='seconds')}"
         )
 
 
@@ -90,7 +96,7 @@ def quotes(symbols: list[str] = typer.Argument(..., help="Ticker symbols")) -> N
 def drift(policy_path: str = typer.Option("portfolio.toml", "--policy")) -> None:
     """Show how far each asset class has drifted from its target."""
     policy = _cli._load_policy(policy_path)
-    for account in _cli._client().get_accounts():
+    for account in _cli._broker().accounts():
         state = state_from_account(account, as_of=_dt.date.today())
         if state.total_value() == Decimal("0"):
             continue
@@ -107,7 +113,7 @@ def drift(policy_path: str = typer.Option("portfolio.toml", "--policy")) -> None
 @app.command()
 def expenses(policy_path: str = typer.Option("portfolio.toml", "--policy")) -> None:
     """Expense ratios and the fossil-fuel proxy for current holdings."""
-    for account in _cli._client().get_accounts():
+    for account in _cli._broker().accounts():
         if not account.positions:
             continue
         total = sum((p.market_value for p in account.positions), Decimal("0"))
@@ -150,7 +156,7 @@ def substitutes(
     )
 
     position_value, registration = 0.0, "taxable"
-    for account in _cli._client().get_accounts():
+    for account in _cli._broker().accounts():
         for position in account.positions:
             if position.symbol == symbol:
                 position_value = float(position.market_value)
