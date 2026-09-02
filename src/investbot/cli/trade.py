@@ -10,7 +10,8 @@ from investbot import cli as _cli
 from investbot import rebalance
 from investbot.audit import DEFAULT_AUDIT_PATH, AuditLog
 from investbot.cli import app
-from investbot.market import MARKET_HOURS_PATH, StaleQuoteError, tradable_quote
+from investbot.brokers.protocol import TradableQuote
+from investbot.market import StaleQuoteError, validate_quote
 from investbot.orderfile import load_orders
 from investbot.orders import limit_price_for
 from investbot.risk import ProposedOrder
@@ -20,48 +21,36 @@ from investbot.state import state_from_account
 def _execution_inputs(policy, policy_path: str, proposals=None) -> dict:
     """Gather everything the pipeline needs, in one place, before any decision.
 
-    Fetching up front keeps execute_orders free of I/O and therefore testable.
+    Returns the broker plus the account it will trade in. execute_orders
+    fetches quotes, hours and open orders from the broker itself.
     """
-    from ..brokers.schwab.auth import session_of
-    from ..brokers.schwab.transport import get_json
-
-    session = session_of(_cli.load_client(_cli._settings()))
-    client = _cli._client()
-
-    accounts = client.get_accounts()
-    hash_by_last_four = {
-        r.account_number[-4:]: r.hash_value for r in client.get_account_refs()
-    }
+    broker = _cli._broker()
+    accounts = broker.accounts()
+    refs = {r.account_number[-4:]: r for r in broker.account_refs()}
 
     # Targets the largest account. Multi-account execution is out of scope for
     # v1, so the choice is made here and named in the output rather than hidden.
     account = max(accounts, key=lambda a: a.balances.liquidation_value)
-    account_hash = hash_by_last_four.get(account.account_number[-4:])
-    if account_hash is None:
-        typer.echo("Could not resolve the account hash for the target account.")
+    ref = refs.get(account.account_number[-4:])
+    if ref is None:
+        typer.echo("Could not resolve the account reference for the target account.")
         raise typer.Exit(1)
 
     if proposals is None:
         state = state_from_account(account, as_of=_dt.date.today())
         proposals = rebalance.propose(state, policy)
 
-    symbols = sorted({p.symbol for p in proposals})
-    quotes = (
-        get_json(session, "/marketdata/v1/quotes", {"symbols": ",".join(symbols)})
-        if symbols else {}
-    )
     return {
-        "session": session,
+        "broker": broker,
         "account": account,
-        "account_hash": account_hash,
-        "quotes": quotes,
-        "market_hours": get_json(session, MARKET_HOURS_PATH, {"markets": "equity"}),
-        "open_orders": client.get_orders(account_hash),
+        "account_ref": ref,
         "proposals": proposals,
     }
 
 
-def _price_for(request, quotes: dict, max_age: _dt.timedelta) -> Decimal | None:
+def _price_for(
+    request, quotes: dict[str, TradableQuote], max_age: _dt.timedelta
+) -> Decimal | None:
     """The price this order will transact at, or None if it cannot be known.
 
     An explicit limit prices the order, so it also sizes it: sizing on the
@@ -75,17 +64,17 @@ def _price_for(request, quotes: dict, max_age: _dt.timedelta) -> Decimal | None:
     """
     if request.limit is not None:
         return request.limit
-    entry = quotes.get(request.symbol)
-    if entry is None:
+    quote = quotes.get(request.symbol)
+    if quote is None:
         return None
     try:
-        quote = tradable_quote(request.symbol, entry, max_age=max_age)
+        validate_quote(quote, max_age=max_age)
     except StaleQuoteError:
         return None
     return limit_price_for(request.side, quote)
 
 
-def _sized(request, quotes: dict, max_age: _dt.timedelta) -> ProposedOrder:
+def _sized(request, quotes: dict[str, TradableQuote], max_age: _dt.timedelta) -> ProposedOrder:
     price = _price_for(request, quotes, max_age)
     return ProposedOrder(
         symbol=request.symbol,
@@ -131,18 +120,14 @@ def place(
     policy = _cli._load_policy(policy_path)
     limits = _cli.load_limits(Path(risk_path))
 
-    # Sized only once the quotes are in hand; these carry the symbols so
-    # _execution_inputs knows what to fetch.
-    stubs = [
-        ProposedOrder(symbol=r.symbol, side=r.side, quantity=Decimal("0"),
-                      estimated_price=Decimal("0"), asset_type=r.asset_type)
-        for r in requests
-    ]
-    inputs = _execution_inputs(policy, policy_path, proposals=stubs)
+    # Sized only once the quotes are in hand. The pipeline fetches its own
+    # quotes again; this one is for turning a notional into shares.
+    inputs = _execution_inputs(policy, policy_path, proposals=[])
     inputs.pop("proposals")
     account = inputs["account"]
     max_age = _dt.timedelta(seconds=limits.max_quote_age_s)
-    proposals = [_sized(r, inputs["quotes"], max_age) for r in requests]
+    quotes = inputs["broker"].quotes(sorted({r.symbol for r in requests}))
+    proposals = [_sized(r, quotes, max_age) for r in requests]
 
     audit = AuditLog(DEFAULT_AUDIT_PATH)
     report = _cli.execute_orders(

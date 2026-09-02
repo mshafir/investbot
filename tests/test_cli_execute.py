@@ -24,11 +24,10 @@ def patch(monkeypatch, report=None, captured=None):
     monkeypatch.setattr(cli, "_load_policy", lambda p: object())
     monkeypatch.setattr(cli, "load_limits", lambda p: object())
     monkeypatch.setattr(cli.trade, "_execution_inputs", lambda *a, **kw: {
-        "session": object(),
+        "broker": object(),
         "account": SimpleNamespace(account_number="123456789",
                                    display_number="****6789"),
-        "account_hash": "HASH", "quotes": {}, "market_hours": {},
-        "open_orders": [], "proposals": [],
+        "account_ref": object(), "proposals": [],
     })
 
 

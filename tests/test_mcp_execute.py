@@ -7,11 +7,10 @@ from investbot.execute import ExecutionReport, Outcome
 
 def _inputs():
     return {
-        "session": object(),
+        "broker": object(),
         "account": type("A", (), {"account_number": "123456789",
                                   "display_number": "****6789"})(),
-        "account_hash": "HASH", "quotes": {}, "market_hours": {},
-        "open_orders": [], "proposals": [],
+        "account_ref": object(), "proposals": [],
     }
 
 

@@ -1,13 +1,15 @@
-"""Turn a ProposedOrder into a Schwab order spec.
+"""Turn a ProposedOrder into a PlaceableOrder: whole shares at a limit price.
 
 Marketable limit pricing: buys at the ask, sells at the bid. In normal
 conditions this fills like a market order, but it can never execute at an
 absurd price if the book is thin or the market gaps.
+
+No wire format here. The connector builds its own from the four fields of
+PlaceableOrder (see brokers/schwab/orders.py::to_spec).
 """
-from dataclasses import dataclass
 from decimal import ROUND_DOWN, Decimal
 
-from .market import TradableQuote
+from .brokers.protocol import PlaceableOrder, TradableQuote
 from .risk import ProposedOrder
 
 #: Asset types this subsystem is willing to place. Mutual funds execute at
@@ -15,19 +17,6 @@ from .risk import ProposedOrder
 PLACEABLE_ASSET_TYPES = frozenset({"EQUITY", "COLLECTIVE_INVESTMENT", "ETF"})
 
 MUTUAL_FUND_TYPES = frozenset({"MUTUAL_FUND"})
-
-
-@dataclass(frozen=True)
-class PlaceableOrder:
-    symbol: str
-    side: str
-    shares: int
-    limit_price: Decimal
-    spec: dict
-
-    @property
-    def notional(self) -> Decimal:
-        return Decimal(self.shares) * self.limit_price
 
 
 def limit_price_for(side: str, quote: TradableQuote) -> Decimal:
@@ -78,11 +67,11 @@ def build(
     *,
     limit: Decimal | None = None,
 ) -> PlaceableOrder:
-    """Construct the Schwab order spec, or raise ValueError explaining why not.
+    """Size and price the order, or raise ValueError explaining why not.
 
     ``limit`` is the optional explicit price from the orders file. Omitted,
     the order is priced marketable. Either way it is sent as a LIMIT order;
-    this module has no market-order path.
+    there is no market-order path.
     """
     if not is_placeable_asset_type(order.asset_type):
         raise ValueError(
@@ -107,17 +96,4 @@ def build(
         side=order.side,
         shares=shares,
         limit_price=price,
-        spec={
-            "session": "NORMAL",
-            "duration": "DAY",
-            "orderType": "LIMIT",
-            # A string, not a float: a float price reintroduces binary rounding.
-            "price": str(price),
-            "orderLegCollection": [{
-                "instruction": order.side,
-                "quantity": shares,
-                "instrument": {"assetType": "EQUITY", "symbol": order.symbol},
-            }],
-            "orderStrategyType": "SINGLE",
-        },
     )

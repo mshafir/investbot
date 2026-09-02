@@ -13,15 +13,16 @@ from decimal import Decimal
 
 import pytest
 
+from investbot.brokers.schwab import MARKET_HOURS_PATH, SchwabBroker
 from investbot.brokers.schwab.auth import load_client, session_of
-from investbot.client import InvestbotClient
+from investbot.brokers.schwab.orders import PREVIEW_PATH, post_once, to_spec
+from investbot.brokers.schwab.parse import parse_hours, parse_tradable_quote
+from investbot.brokers.schwab.transport import get_json
 from investbot.config import load_settings
 from investbot.errors import OrderRejectedError
-from investbot.execute import PREVIEW_PATH, post_once
-from investbot.market import MARKET_HOURS_PATH, regular_session, tradable_quote
+from investbot.market import validate_quote
 from investbot.orders import build
 from investbot.risk import ProposedOrder
-from investbot.brokers.schwab.transport import get_json
 
 pytestmark = pytest.mark.contract
 
@@ -35,7 +36,7 @@ def session():
 
 @pytest.fixture(scope="module")
 def account_hash():
-    return InvestbotClient.from_settings(load_settings()).get_account_refs()[0].hash_value
+    return SchwabBroker.from_settings(load_settings()).account_refs()[0].hash_value
 
 
 def test_preview_accepts_our_order_shape(session, account_hash):
@@ -46,7 +47,7 @@ def test_preview_accepts_our_order_shape(session, account_hash):
         pytest.skip("No quote available.")
 
     try:
-        quote = tradable_quote(LIQUID, entry)
+        quote = validate_quote(parse_tradable_quote(LIQUID, entry))
     except Exception:
         pytest.skip("Market closed or quote stale; preview needs a live quote.")
 
@@ -57,7 +58,7 @@ def test_preview_accepts_our_order_shape(session, account_hash):
     )
 
     # previewOrder validates without executing. This places nothing.
-    response = post_once(session, PREVIEW_PATH.format(account_hash), placeable.spec)
+    response = post_once(session, PREVIEW_PATH.format(account_hash), to_spec(placeable))
     assert response.status_code in (200, 201)
 
 
@@ -72,10 +73,10 @@ def test_market_hours_endpoint_still_has_the_expected_shape(session):
     payload = get_json(session, MARKET_HOURS_PATH, {"markets": "equity"})
     assert "equity" in payload
     assert "isOpen" in payload["equity"]["EQ"]
-    # regular_session returns None on a shape change, which would silently
-    # make assert_market_open refuse everything.
+    # parse_hours returns None on a shape change, which would silently make
+    # assert_market_open refuse everything.
     if payload["equity"]["EQ"]["isOpen"]:
-        assert regular_session(payload) is not None
+        assert parse_hours(payload, dt.date.today()) is not None
 
 
 def test_quote_time_is_still_epoch_milliseconds(session):

@@ -17,7 +17,6 @@ from pathlib import Path
 # test can patch them in one place.
 from ..brokers import load_broker
 from ..brokers.schwab.auth import load_client, login, login_manual, token_status  # noqa: F401
-from ..client import InvestbotClient
 from ..config import load_settings
 from ..errors import InvestbotError
 from ..execute import execute_orders  # noqa: F401
@@ -51,15 +50,6 @@ def _broker():
     """
     try:
         return load_broker(_settings())
-    except InvestbotError as exc:
-        typer.echo(str(exc))
-        raise typer.Exit(1)
-
-
-def _client():
-    """Build a client, turning investbot errors into clean CLI exits."""
-    try:
-        return InvestbotClient.from_settings(_settings())
     except InvestbotError as exc:
         typer.echo(str(exc))
         raise typer.Exit(1)

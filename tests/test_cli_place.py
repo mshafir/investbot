@@ -12,16 +12,20 @@ from types import SimpleNamespace
 from typer.testing import CliRunner
 
 from investbot import cli
+from investbot.brokers.fake import FakeBroker
+from investbot.brokers.protocol import TradableQuote
 from investbot.execute import ExecutionReport, Outcome
+from investbot.models import AccountRef
 
 runner = CliRunner()
 
-NOW_MS = int(dt.datetime.now(dt.timezone.utc).timestamp() * 1000)
+NOW = dt.datetime.now(dt.timezone.utc)
+REF = AccountRef(accountNumber="123456789", hashValue="HASH")
 
 
 def quotes(**by_symbol):
     return {
-        symbol: {"quote": {"quoteTime": NOW_MS, "bidPrice": bid, "askPrice": ask}}
+        symbol: TradableQuote(symbol, Decimal(bid), Decimal(ask), NOW)
         for symbol, (bid, ask) in by_symbol.items()
     }
 
@@ -42,14 +46,16 @@ def patch(monkeypatch, captured, quote_data=None):
     monkeypatch.setattr(cli, "_load_policy", lambda p: object())
     monkeypatch.setattr(cli, "load_limits",
                         lambda p: SimpleNamespace(max_quote_age_s=600))
+    broker = FakeBroker(
+        refs=[REF],
+        quotes=quote_data if quote_data is not None else quotes(VSGX=("54.18", "54.20")),
+    )
     monkeypatch.setattr(cli.trade, "_execution_inputs", lambda *a, **kw: {
-        "session": object(),
+        "broker": broker,
         "account": SimpleNamespace(account_number="123456789",
                                    display_number="****6789"),
-        "account_hash": "HASH",
-        "quotes": quote_data if quote_data is not None
-        else quotes(VSGX=("54.18", "54.20")),
-        "market_hours": {}, "open_orders": [], "proposals": [],
+        "account_ref": REF,
+        "proposals": [],
     })
 
 
@@ -162,11 +168,9 @@ def test_a_stale_quote_is_not_sized(monkeypatch, tmp_path):
     """Sizing off a stale price is how a notional becomes the wrong number
     of shares. Let the pipeline refuse it by its own staleness rule."""
     captured = {}
-    old = int((dt.datetime.now(dt.timezone.utc)
-               - dt.timedelta(hours=2)).timestamp() * 1000)
     patch(monkeypatch, captured, quote_data={
-        "VSGX": {"quote": {"quoteTime": old, "bidPrice": "54.18",
-                           "askPrice": "54.20"}}})
+        "VSGX": TradableQuote("VSGX", Decimal("54.18"), Decimal("54.20"),
+                              NOW - dt.timedelta(hours=2))})
     runner.invoke(cli.app, ["place", write(tmp_path, ONE_BUY)])
     assert captured["proposals"][0].quantity == Decimal("0")
 

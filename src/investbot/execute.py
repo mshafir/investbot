@@ -1,92 +1,37 @@
-"""Order execution. The only module permitted to POST.
+"""Order execution: the pipeline between a proposal and a broker.
 
-Two rules govern everything here:
+Every stage may only refuse. The broker is the only thing that can place,
+and it is reached through the Broker protocol alone -- this module never
+names a connector. Two rules govern everything here:
 
-  1. Exactly one POST attempt, ever. Schwab provides no idempotency key, so a
-     retry can double-execute. transport.get_json's retry loop must never be
-     reused for placement.
+  1. One call to broker.place_order per proposal. The connector attempts
+     exactly once; nothing here retries it.
   2. An outcome that is not a clean success or a clean rejection is
      AMBIGUOUS, and an ambiguous outcome aborts the entire run.
 """
-import re
+import datetime as dt
+from dataclasses import dataclass
+from decimal import Decimal
 
-from .errors import AmbiguousOutcomeError, OrderRejectedError
-from .brokers.schwab.transport import BASE_URL, safe_path
+from .brokers.protocol import Broker
+from .errors import (
+    AmbiguousOutcomeError,
+    MarketClosedError,
+    OrderRejectedError,
+    StaleQuoteError,
+)
+from .market import assert_market_open, validate_quote
+from .models import Account, AccountRef
+from .orders import MUTUAL_FUND_TYPES, build, is_placeable_asset_type
+from .reconcile import is_duplicate, placed_today
+from .risk import RiskGate
 
-#: Timeouts are the dangerous case -- the order may already exist.
-_AMBIGUOUS_CLIENT_STATUSES = frozenset({408, 425})
-
-_ORDER_LOCATION = re.compile(r"/accounts/\w+/orders/(\d+)")
+ZERO = Decimal("0")
 
 
 def is_armed(limits, live: bool) -> bool:
     """Both flags are required. Neither alone may arm execution."""
     return bool(getattr(limits, "execution_enabled", False)) and bool(live)
-
-
-def post_once(session, path: str, payload: dict, *, timeout: float = 30.0):
-    """POST exactly once. Never retried, under any circumstance.
-
-    Raises OrderRejectedError when Schwab cleanly refused (nothing placed) and
-    AmbiguousOutcomeError when the outcome cannot be determined.
-    """
-    try:
-        response = session.post(BASE_URL + path, json=payload, timeout=timeout)
-    except Exception as exc:
-        raise AmbiguousOutcomeError(
-            f"Order POST to {safe_path(path)} failed without a response "
-            f"({type(exc).__name__}: {exc}). The order MAY have been placed. "
-            "Not retrying; reconcile against Schwab before acting."
-        ) from exc
-
-    status = response.status_code
-
-    if status in (200, 201):
-        return response
-
-    if status in _AMBIGUOUS_CLIENT_STATUSES or status >= 500:
-        raise AmbiguousOutcomeError(
-            f"Order POST to {safe_path(path)} returned {status}. The order MAY "
-            "have been placed. Not retrying; reconcile against Schwab."
-        )
-
-    if 400 <= status < 500:
-        raise OrderRejectedError(
-            f"Schwab refused the order at {safe_path(path)} with {status}. "
-            "Nothing was placed."
-        )
-
-    raise AmbiguousOutcomeError(
-        f"Order POST to {safe_path(path)} returned unexpected status {status}."
-    )
-
-
-def extract_order_id(response) -> int | None:
-    """Read the order id from the Location header.
-
-    A successful placement carries no JSON body; the id is only in the header.
-    """
-    location = (getattr(response, "headers", None) or {}).get("Location")
-    if not location:
-        return None
-    match = _ORDER_LOCATION.search(location)
-    return int(match.group(1)) if match else None
-
-
-import datetime as dt  # noqa: E402
-from dataclasses import dataclass  # noqa: E402
-from decimal import Decimal  # noqa: E402
-
-from .errors import MarketClosedError, StaleQuoteError  # noqa: E402
-from .market import assert_market_open, tradable_quote  # noqa: E402
-from .orders import MUTUAL_FUND_TYPES, build, is_placeable_asset_type  # noqa: E402
-from .reconcile import is_duplicate, placed_today  # noqa: E402
-from .risk import RiskGate  # noqa: E402
-
-PREVIEW_PATH = "/trader/v1/accounts/{}/previewOrder"
-ORDERS_PATH = "/trader/v1/accounts/{}/orders"
-
-ZERO = Decimal("0")
 
 
 @dataclass(frozen=True)
@@ -130,13 +75,10 @@ def _position_value(account, symbol: str) -> Decimal:
 def execute_orders(
     proposals,
     *,
-    session,
-    account,
-    account_hash: str,
+    broker: Broker,
+    account: Account,
+    account_ref: AccountRef,
     limits,
-    quotes: dict,
-    market_hours: dict,
-    open_orders,
     live: bool,
     max_orders: int,
     audit,
@@ -144,8 +86,9 @@ def execute_orders(
 ) -> ExecutionReport:
     """Run proposals through the pipeline. Every stage may only refuse.
 
-    Dependencies are injected rather than fetched so the whole pipeline is
-    testable without a network.
+    The broker is the only dependency; quotes, hours and open orders are
+    fetched from it up front so no decision is made on a half-fetched
+    picture, and a FakeBroker makes the whole pipeline testable offline.
     """
     now = now or dt.datetime.now(dt.timezone.utc)
     today = now.date()
@@ -155,11 +98,13 @@ def execute_orders(
                  proposals=len(proposals), max_orders=max_orders)
 
     try:
-        assert_market_open(market_hours, now=now)
+        assert_market_open(broker.market_hours(today), now=now)
     except MarketClosedError as exc:
         audit.record("aborted", reason=str(exc))
         return ExecutionReport(aborted=True, abort_reason=str(exc), armed=armed)
 
+    quotes = broker.quotes(sorted({p.symbol for p in proposals}))
+    open_orders = broker.orders(account_ref, since=today)
     gate = RiskGate(limits)
     outcomes: list[Outcome] = []
     orders_today = len(placed_today(open_orders, today))
@@ -185,15 +130,14 @@ def execute_orders(
             note("refused", f"asset type {proposal.asset_type} is not placeable")
             continue
 
-        entry = quotes.get(symbol)
-        if entry is None:
+        quote = quotes.get(symbol)
+        if quote is None:
             note("refused", "no quote available")
             continue
 
         try:
-            quote = tradable_quote(
-                symbol, entry, now=now,
-                max_age=dt.timedelta(seconds=limits.max_quote_age_s),
+            quote = validate_quote(
+                quote, now=now, max_age=dt.timedelta(seconds=limits.max_quote_age_s),
             )
         except StaleQuoteError as exc:
             note("refused", str(exc))
@@ -225,7 +169,7 @@ def execute_orders(
             continue
 
         try:
-            post_once(session, PREVIEW_PATH.format(account_hash), placeable.spec)
+            broker.preview_order(account_ref, placeable)
         except OrderRejectedError as exc:
             note("refused", f"preview rejected: {exc}")
             continue
@@ -245,8 +189,7 @@ def execute_orders(
         audit.record("placing", symbol=symbol, side=side, shares=placeable.shares,
                      limit_price=placeable.limit_price)
         try:
-            response = post_once(session, ORDERS_PATH.format(account_hash),
-                                 placeable.spec)
+            placement = broker.place_order(account_ref, placeable)
         except OrderRejectedError as exc:
             note("refused", f"rejected: {exc}")
             continue
@@ -255,7 +198,7 @@ def execute_orders(
             return ExecutionReport(tuple(outcomes), True, str(exc), armed)
 
         note("placed", f"{side} {placeable.shares} @ {placeable.limit_price}",
-             order_id=extract_order_id(response), notional=placeable.notional)
+             order_id=placement.order_id, notional=placeable.notional)
         accepted += 1
         orders_today += 1
 

@@ -2,22 +2,23 @@ import datetime as dt
 from decimal import Decimal
 
 from investbot.audit import AuditLog
+from investbot.brokers.fake import FakeBroker
+from investbot.brokers.protocol import MarketHours, OrderRecord, TradableQuote
 from investbot.execute import execute_orders
-from investbot.models import Account, Balances, Instrument, Position
+from investbot.models import Account, AccountRef, Balances, Instrument, Position
 from investbot.risk import ProposedOrder, RiskLimits
 
 NOW = dt.datetime(2026, 8, 21, 15, 0, tzinfo=dt.timezone.utc)
-
-OPEN_HOURS = {"equity": {"EQ": {"isOpen": True, "sessionHours": {"regularMarket": [
-    {"start": "2026-08-21T09:30:00-04:00", "end": "2026-08-21T16:00:00-04:00"}]}}}}
-CLOSED_HOURS = {"equity": {"EQ": {"isOpen": False, "sessionHours": {"regularMarket": [
-    {"start": "2026-08-21T09:30:00-04:00", "end": "2026-08-21T16:00:00-04:00"}]}}}}
+REF = AccountRef(accountNumber="123456789", hashValue="HASH")
 
 
 def quotes(symbol="VTI", bid="100.00", ask="100.10", age=1):
-    ts = int((NOW - dt.timedelta(seconds=age)).timestamp() * 1000)
-    return {symbol: {"quote": {"bidPrice": Decimal(bid), "askPrice": Decimal(ask),
-                               "quoteTime": ts}}}
+    return {symbol: TradableQuote(symbol, Decimal(bid), Decimal(ask),
+                                  NOW - dt.timedelta(seconds=age))}
+
+
+def broker(quote_map=None, **kw):
+    return FakeBroker(quotes=quotes() if quote_map is None else quote_map, now=NOW, **kw)
 
 
 def limits(**overrides):
@@ -46,88 +47,89 @@ def order(symbol="VTI", side="BUY", quantity="10", asset_type="EQUITY"):
                          estimated_price=Decimal("100"), asset_type=asset_type)
 
 
-class Response:
-    def __init__(self, status_code=200, headers=None):
-        self.status_code = status_code
-        self.headers = headers or {}
-
-
-class Session:
-    """Accepts previews; records order placements separately.
-
-    Dry-run DOES post to previewOrder -- that is how an order is validated
-    without executing. What dry-run must never do is post to /orders.
-    """
-
-    def __init__(self, order_response=None):
-        self.previews = []
-        self.placements = []
-        self._order_response = order_response or Response(
-            201, {"Location": "https://api.schwabapi.com/trader/v1"
-                              "/accounts/HASH/orders/55555"})
-
-    def post(self, url, json=None, timeout=None):
-        if "previewOrder" in url:
-            self.previews.append((url, json))
-            return Response(200)
-        self.placements.append((url, json))
-        return self._order_response
-
-
-def run(proposals, *, tmp_path, session=None, live=False, lim=None,
-        open_orders=None, hours=None, acct=None, max_orders=10, quote_map=None):
+def run(proposals, *, tmp_path, brk=None, live=False, lim=None, acct=None,
+        max_orders=10, quote_map=None):
     return execute_orders(
         proposals,
-        session=session or Session(),
+        broker=brk if brk is not None else broker(quote_map),
         account=acct or account(),
-        account_hash="HASH",
+        account_ref=REF,
         limits=lim or limits(),
-        quotes=quote_map if quote_map is not None else quotes(),
-        market_hours=hours or OPEN_HOURS,
-        open_orders=open_orders or [],
         live=live, max_orders=max_orders,
         audit=AuditLog(tmp_path / "audit.jsonl"),
         now=NOW,
     )
 
 
-def test_dry_run_never_posts_to_the_orders_endpoint(tmp_path):
-    session = Session()
-    report = run([order()], tmp_path=tmp_path, session=session)
-    assert session.placements == []
+def test_dry_run_never_places(tmp_path):
+    b = broker()
+    report = run([order()], tmp_path=tmp_path, brk=b)
+    assert b.placements == []
     assert not report.armed
 
 
 def test_dry_run_does_preview(tmp_path):
     """Preview is how an order is validated without executing it."""
-    session = Session()
-    run([order()], tmp_path=tmp_path, session=session)
-    assert len(session.previews) == 1
+    b = broker()
+    run([order()], tmp_path=tmp_path, brk=b)
+    assert len(b.previews) == 1
 
 
 def test_config_enabled_alone_never_places(tmp_path):
-    session = Session()
-    run([order()], tmp_path=tmp_path, session=session,
+    b = broker()
+    run([order()], tmp_path=tmp_path, brk=b,
         lim=limits(execution_enabled=True), live=False)
-    assert session.placements == []
+    assert b.placements == []
 
 
 def test_live_flag_alone_never_places(tmp_path):
-    session = Session()
-    run([order()], tmp_path=tmp_path, session=session,
+    b = broker()
+    run([order()], tmp_path=tmp_path, brk=b,
         lim=limits(execution_enabled=False), live=True)
-    assert session.placements == []
+    assert b.placements == []
 
 
 def test_both_flags_together_do_place(tmp_path):
     """The positive case: without it, the other three prove nothing."""
-    session = Session()
-    report = run([order()], tmp_path=tmp_path, session=session,
+    b = broker()
+    report = run([order()], tmp_path=tmp_path, brk=b,
                  lim=limits(execution_enabled=True), live=True)
-    assert len(session.placements) == 1
+    assert len(b.placements) == 1
+    assert b.placements[0][0] == REF
     assert report.armed
     assert report.outcomes[0].status == "placed"
-    assert report.outcomes[0].order_id == 55555
+    assert report.outcomes[0].order_id == 1
+
+
+def test_a_rejected_placement_is_refused_and_the_run_continues(tmp_path):
+    b = broker(place_outcome="rejected")
+    report = run([order()], tmp_path=tmp_path, brk=b,
+                 lim=limits(execution_enabled=True), live=True)
+    assert not report.aborted
+    assert report.outcomes[0].status == "refused"
+
+
+def test_an_ambiguous_placement_aborts_the_whole_run(tmp_path):
+    """Never place another order after one whose result is unknown."""
+    b = FakeBroker(quotes={**quotes(), **quotes(symbol="BND")}, now=NOW,
+                   place_outcome="ambiguous")
+    report = run([order(), order(symbol="BND")], tmp_path=tmp_path, brk=b,
+                 lim=limits(execution_enabled=True,
+                            allowed_symbols=frozenset({"VTI", "BND"})), live=True)
+    assert report.aborted
+    assert "MAY have been placed" in report.abort_reason or "ambiguous" in report.abort_reason
+    events = [r["event"] for r in AuditLog(tmp_path / "audit.jsonl").read()]
+    assert events.count("placing") == 1 and "aborted" in events
+
+
+def test_an_ambiguous_preview_aborts_too(tmp_path):
+    """A dry run is not exempt: an ambiguous preview means the connection
+    is no longer understood."""
+    b = broker(place_outcome="ambiguous")
+    b.preview_order = lambda ref, o: (_ for _ in ()).throw(
+        __import__("investbot.errors", fromlist=["AmbiguousOutcomeError"]).AmbiguousOutcomeError("x"))
+    report = run([order()], tmp_path=tmp_path, brk=b)
+    assert report.aborted
 
 
 def test_dry_run_reports_what_it_would_place(tmp_path):
@@ -136,10 +138,17 @@ def test_dry_run_reports_what_it_would_place(tmp_path):
     assert report.outcomes[0].notional == Decimal("1001.00")
 
 
-def test_market_closed_aborts_everything(tmp_path):
-    report = run([order()], tmp_path=tmp_path, hours=CLOSED_HOURS)
+def test_a_non_trading_day_aborts_everything(tmp_path):
+    report = run([order()], tmp_path=tmp_path, brk=broker(closed_day=True))
     assert report.aborted
     assert "trading day" in report.abort_reason.lower()
+
+
+def test_outside_the_session_aborts_everything(tmp_path):
+    later = MarketHours(NOW + dt.timedelta(hours=1), NOW + dt.timedelta(hours=2))
+    report = run([order()], tmp_path=tmp_path, brk=broker(hours=later))
+    assert report.aborted
+    assert "session" in report.abort_reason.lower()
 
 
 def test_wide_spread_is_refused(tmp_path):
@@ -198,11 +207,18 @@ def test_risk_gate_receives_the_existing_position_value(tmp_path):
 
 
 def test_duplicate_order_is_skipped(tmp_path):
-    existing = [{"status": "WORKING", "enteredTime": "2026-08-21T10:00:00+0000",
-                 "orderLegCollection": [
-                     {"instruction": "BUY", "instrument": {"symbol": "VTI"}}]}]
-    report = run([order()], tmp_path=tmp_path, open_orders=existing)
+    existing = [OrderRecord(9, "VTI", "BUY", Decimal("10"), "WORKING", NOW.date())]
+    report = run([order()], tmp_path=tmp_path, brk=broker(orders=existing))
     assert report.outcomes[0].status == "duplicate"
+
+
+def test_open_orders_count_toward_the_daily_cap(tmp_path):
+    """Two live orders already at the broker plus a cap of two: refused."""
+    existing = [OrderRecord(1, "BND", "BUY", Decimal("1"), "WORKING", NOW.date()),
+                OrderRecord(2, "GLDM", "SELL", Decimal("1"), "FILLED", NOW.date())]
+    report = run([order()], tmp_path=tmp_path, brk=broker(orders=existing),
+                 lim=limits(max_orders_per_day=2))
+    assert report.outcomes[0].status == "refused"
 
 
 def test_max_orders_caps_a_single_run(tmp_path):

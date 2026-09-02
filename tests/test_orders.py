@@ -3,7 +3,7 @@ from decimal import Decimal
 
 import pytest
 
-from investbot.market import TradableQuote
+from investbot.brokers.protocol import PlaceableOrder, TradableQuote
 from investbot.orders import build, is_placeable_asset_type, limit_price_for, whole_shares
 from investbot.risk import ProposedOrder
 
@@ -56,19 +56,9 @@ def test_unknown_asset_type_is_not_placeable():
     assert not is_placeable_asset_type("CRYPTO_FUTURE")
 
 
-def test_build_produces_the_schwab_order_shape():
-    assert build(order(), quote()).spec == {
-        "session": "NORMAL",
-        "duration": "DAY",
-        "orderType": "LIMIT",
-        "price": "100.10",
-        "orderLegCollection": [{
-            "instruction": "BUY",
-            "quantity": 10,
-            "instrument": {"assetType": "EQUITY", "symbol": "VTI"},
-        }],
-        "orderStrategyType": "SINGLE",
-    }
+def test_build_produces_a_placeable_order_with_no_wire_format():
+    """The connector owns the JSON; see tests/brokers/test_schwab_orders.py."""
+    assert build(order(), quote()) == PlaceableOrder("VTI", "BUY", 10, Decimal("100.10"))
 
 
 def test_build_uses_the_ask_for_a_buy_not_the_estimated_price():
@@ -94,15 +84,15 @@ def test_build_refuses_a_mutual_fund():
         build(order(asset_type="MUTUAL_FUND"), quote())
 
 
-def test_limit_price_is_serialized_as_a_string_not_a_float():
+def test_limit_price_stays_decimal():
     """A float price would reintroduce binary rounding into an order."""
-    assert isinstance(build(order(), quote()).spec["price"], str)
+    assert isinstance(build(order(), quote()).limit_price, Decimal)
 
 
 def test_sell_order_shape():
     placeable = build(order(side="SELL"), quote())
-    assert placeable.spec["orderLegCollection"][0]["instruction"] == "SELL"
-    assert placeable.spec["price"] == "100.00"
+    assert placeable.side == "SELL"
+    assert placeable.limit_price == Decimal("100.00")
 
 
 # --- explicit limit prices from the orders file --------------------------
@@ -111,17 +101,17 @@ def test_sell_order_shape():
 def test_an_explicit_limit_overrides_the_marketable_price():
     placeable = build(order(side="BUY"), quote(), limit=Decimal("99.50"))
     assert placeable.limit_price == Decimal("99.50")
-    assert placeable.spec["price"] == "99.50"
 
 
 def test_omitting_the_limit_keeps_the_marketable_price():
     assert build(order(side="BUY"), quote()).limit_price == Decimal("100.10")
 
 
-def test_an_explicit_limit_is_still_sent_as_a_limit_order():
-    """There is no market-order path in this module and adding an explicit
-    price must not create one."""
-    assert build(order(), quote(), limit=Decimal("99.50")).spec["orderType"] == "LIMIT"
+def test_an_explicit_limit_is_still_a_limit_order():
+    """There is no market-order path and adding an explicit price must not
+    create one: the result is the same PlaceableOrder shape, priced."""
+    placeable = build(order(), quote(), limit=Decimal("99.50"))
+    assert isinstance(placeable, PlaceableOrder) and placeable.limit_price == Decimal("99.50")
 
 
 def test_a_buy_limit_above_the_ask_is_refused():

@@ -113,7 +113,7 @@ def test_execute_never_calls_the_retrying_transport_helper():
 
 def test_post_once_has_no_loop():
     """A loop around the POST is how a double-execution gets written."""
-    text = (SRC / "execute.py").read_text()
+    text = (SRC / "brokers" / "schwab" / "orders.py").read_text()
     start = text.index("def post_once(")
     end = text.index("def extract_order_id(")
     body = text[start:end]
