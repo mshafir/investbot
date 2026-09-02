@@ -1,0 +1,22 @@
+"""Each CLI subcommand module owns exactly the commands its name says.
+
+The split exists so a change to trading cannot be hidden in a diff of
+inspection code. A command drifting between modules undoes that.
+"""
+import importlib
+
+import pytest
+
+
+@pytest.mark.parametrize("module,commands", [
+    ("auth", {"auth", "init", "token"}),
+])
+def test_module_registers_exactly_its_commands(module, commands):
+    from investbot import cli
+
+    mod = importlib.import_module(f"investbot.cli.{module}")
+    registered = {
+        c.callback.__name__ for c in cli.app.registered_commands
+        if c.callback.__module__ == mod.__name__
+    }
+    assert registered == commands
