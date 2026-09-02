@@ -10,6 +10,7 @@ from investbot import cli as _cli
 from investbot import rebalance
 from investbot.audit import DEFAULT_AUDIT_PATH, AuditLog
 from investbot.cli import app
+from investbot.ledger import DEFAULT_LEDGER_PATH, Ledger, PlacementRow
 from investbot.brokers.protocol import TradableQuote
 from investbot.market import StaleQuoteError, validate_quote
 from investbot.orderfile import load_orders
@@ -98,6 +99,10 @@ def place(
     ),
     policy_path: str = typer.Option("portfolio.toml", "--policy"),
     risk_path: str = typer.Option("risk.toml", "--risk"),
+    ledger_path: str = typer.Option(
+        str(DEFAULT_LEDGER_PATH), "--ledger",
+        help="Where placements are recorded and checked for unsettled repeats.",
+    ),
 ) -> None:
     """Place the named orders in an orders file. Dry-run unless --live.
 
@@ -120,6 +125,26 @@ def place(
     policy = _cli._load_policy(policy_path)
     limits = _cli.load_limits(Path(risk_path))
 
+    # The broker's order list only knows about today. A fill from yesterday
+    # still sitting in the file is placed again unless the ledger remembers
+    # it; `investbot sync` is what settles the memory.
+    with Ledger(ledger_path) as ledger:
+        unsettled = {(p.symbol, p.side): p for p in ledger.unsettled_placements()}
+    kept = []
+    for request in requests:
+        prior = unsettled.get((request.symbol, request.side))
+        if prior is None:
+            kept.append(request)
+            continue
+        typer.echo(
+            f"  REFUSED     {request.symbol:<8}unsettled placement from "
+            f"{prior.placed_at.date()} (order {prior.order_id}); run investbot sync"
+        )
+    if not kept:
+        typer.echo("Every order in the file has an unsettled placement. Nothing to do.")
+        raise typer.Exit(1)
+    requests = kept
+
     # Sized only once the quotes are in hand. The pipeline fetches its own
     # quotes again; this one is for turning a notional into shares.
     inputs = _execution_inputs(policy, policy_path, proposals=[])
@@ -130,13 +155,33 @@ def place(
     proposals = [_sized(r, quotes, max_age) for r in requests]
 
     audit = AuditLog(DEFAULT_AUDIT_PATH)
+    now = _dt.datetime.now(_dt.timezone.utc)
     report = _cli.execute_orders(
         proposals, limits=limits, live=live, max_orders=max_orders,
-        audit=audit, **inputs,
+        audit=audit, now=now, **inputs,
     )
+
+    # Recorded after the pipeline returns, not inside it, so execute.py stays
+    # free of the ledger. The audit log is the write-ahead record; `audit
+    # --reconcile` covers the gap between a `placing` and this write.
+    recorded = 0
+    with Ledger(ledger_path) as ledger:
+        for outcome in report.placed:
+            ledger.record_placement(PlacementRow(
+                run_id=audit.run_id,
+                account=account.account_number[-4:],
+                symbol=outcome.symbol, side=outcome.side,
+                shares=outcome.shares or 0,
+                limit_price=outcome.limit_price or Decimal("0"),
+                order_id=outcome.order_id, placed_at=now,
+                status="PLACED", settled_at=None,
+            ))
+            recorded += 1
 
     if report.aborted:
         typer.echo(f"\nABORTED: {report.abort_reason}")
+        if recorded:
+            typer.echo(f"Recorded {recorded} placement(s) made before the abort in {ledger_path}.")
         typer.echo(f"Audit log: {audit.path}")
         raise typer.Exit(1)
 
@@ -155,6 +200,9 @@ def place(
         typer.echo("\nDRY RUN: nothing was placed.")
         typer.echo("To place orders, set execution_enabled = true in risk.toml "
                    "AND pass --live.")
+    if recorded:
+        typer.echo(f"Recorded {recorded} placement(s) in {ledger_path}; "
+                   "`investbot sync` settles them against the broker.")
     typer.echo(f"Audit log: {audit.path}")
 
 

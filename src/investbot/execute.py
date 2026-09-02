@@ -43,6 +43,10 @@ class Outcome:
     detail: str = ""
     order_id: int | None = None
     notional: Decimal | None = None
+    #: Set on would_place and placed, so the caller can record exactly what
+    #: was sent without re-deriving it from the detail string.
+    shares: int | None = None
+    limit_price: Decimal | None = None
 
 
 @dataclass(frozen=True)
@@ -181,7 +185,8 @@ def execute_orders(
 
         if not armed:
             note("would_place", f"{side} {placeable.shares} @ {placeable.limit_price}",
-                 notional=placeable.notional)
+                 notional=placeable.notional, shares=placeable.shares,
+                 limit_price=placeable.limit_price)
             accepted += 1
             orders_today += 1
             continue
@@ -198,7 +203,8 @@ def execute_orders(
             return ExecutionReport(tuple(outcomes), True, str(exc), armed)
 
         note("placed", f"{side} {placeable.shares} @ {placeable.limit_price}",
-             order_id=placement.order_id, notional=placeable.notional)
+             order_id=placement.order_id, notional=placeable.notional,
+             shares=placeable.shares, limit_price=placeable.limit_price)
         accepted += 1
         orders_today += 1
 

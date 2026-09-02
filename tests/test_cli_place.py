@@ -15,6 +15,7 @@ from investbot import cli
 from investbot.brokers.fake import FakeBroker
 from investbot.brokers.protocol import TradableQuote
 from investbot.execute import ExecutionReport, Outcome
+from investbot.ledger import Ledger, PlacementRow
 from investbot.models import AccountRef
 
 runner = CliRunner()
@@ -30,11 +31,11 @@ def quotes(**by_symbol):
     }
 
 
-def patch(monkeypatch, captured, quote_data=None):
+def patch(monkeypatch, captured, quote_data=None, report=None):
     def fake_execute(proposals, **kwargs):
         captured["proposals"] = list(proposals)
         captured.update(kwargs)
-        return ExecutionReport(
+        return report or ExecutionReport(
             outcomes=tuple(
                 Outcome(p.symbol, p.side, "would_place", f"{p.side} {p.quantity}")
                 for p in proposals
@@ -65,13 +66,17 @@ def write(tmp_path, body):
     return str(path)
 
 
+def ledger_arg(tmp_path):
+    return ["--ledger", str(tmp_path / "l.db")]
+
+
 ONE_BUY = '[[order]]\nsymbol="VSGX"\nside="BUY"\nnotional="9000"\n'
 
 
 def test_place_defaults_to_dry_run(monkeypatch, tmp_path):
     captured = {}
     patch(monkeypatch, captured)
-    result = runner.invoke(cli.app, ["place", write(tmp_path, ONE_BUY)])
+    result = runner.invoke(cli.app, ["place", write(tmp_path, ONE_BUY), *ledger_arg(tmp_path)])
     assert result.exit_code == 0
     assert captured["live"] is False
 
@@ -79,7 +84,7 @@ def test_place_defaults_to_dry_run(monkeypatch, tmp_path):
 def test_live_flag_is_passed_through(monkeypatch, tmp_path):
     captured = {}
     patch(monkeypatch, captured)
-    runner.invoke(cli.app, ["place", write(tmp_path, ONE_BUY), "--live"])
+    runner.invoke(cli.app, ["place", write(tmp_path, ONE_BUY), "--live", *ledger_arg(tmp_path)])
     assert captured["live"] is True
 
 
@@ -88,7 +93,7 @@ def test_a_buy_is_sized_from_the_ask(monkeypatch, tmp_path):
     Sizing on the bid would over-order by the spread."""
     captured = {}
     patch(monkeypatch, captured)
-    runner.invoke(cli.app, ["place", write(tmp_path, ONE_BUY)])
+    runner.invoke(cli.app, ["place", write(tmp_path, ONE_BUY), *ledger_arg(tmp_path)])
     order = captured["proposals"][0]
     assert order.estimated_price == Decimal("54.20")
     assert order.quantity == Decimal("9000") / Decimal("54.20")
@@ -97,7 +102,7 @@ def test_a_buy_is_sized_from_the_ask(monkeypatch, tmp_path):
 def test_a_sell_is_sized_from_the_bid(monkeypatch, tmp_path):
     captured = {}
     patch(monkeypatch, captured)
-    runner.invoke(cli.app, ["place", write(tmp_path, ONE_BUY.replace("BUY", "SELL"))])
+    runner.invoke(cli.app, ["place", write(tmp_path, ONE_BUY.replace("BUY", "SELL")), *ledger_arg(tmp_path)])
     assert captured["proposals"][0].estimated_price == Decimal("54.18")
 
 
@@ -105,7 +110,7 @@ def test_an_explicit_limit_reaches_the_proposal(monkeypatch, tmp_path):
     captured = {}
     patch(monkeypatch, captured)
     runner.invoke(cli.app, ["place", write(
-        tmp_path, ONE_BUY.rstrip() + '\nlimit="54.00"\n')])
+        tmp_path, ONE_BUY.rstrip() + '\nlimit="54.00"\n'), *ledger_arg(tmp_path)])
     assert captured["proposals"][0].limit == Decimal("54.00")
 
 
@@ -115,14 +120,14 @@ def test_an_explicit_limit_sizes_the_order(monkeypatch, tmp_path):
     captured = {}
     patch(monkeypatch, captured)
     runner.invoke(cli.app, ["place", write(
-        tmp_path, ONE_BUY.rstrip() + '\nlimit="50.00"\n')])
+        tmp_path, ONE_BUY.rstrip() + '\nlimit="50.00"\n'), *ledger_arg(tmp_path)])
     assert captured["proposals"][0].estimated_price == Decimal("50.00")
 
 
 def test_no_limit_leaves_the_proposal_marketable(monkeypatch, tmp_path):
     captured = {}
     patch(monkeypatch, captured)
-    runner.invoke(cli.app, ["place", write(tmp_path, ONE_BUY)])
+    runner.invoke(cli.app, ["place", write(tmp_path, ONE_BUY), *ledger_arg(tmp_path)])
     assert captured["proposals"][0].limit is None
 
 
@@ -135,14 +140,14 @@ def test_file_order_is_preserved(monkeypatch, tmp_path):
     runner.invoke(cli.app, ["place", write(
         tmp_path,
         '[[order]]\nsymbol="TIP"\nside="BUY"\nnotional="322"\n'
-        '[[order]]\nsymbol="VSGX"\nside="BUY"\nnotional="9000"\n')])
+        '[[order]]\nsymbol="VSGX"\nside="BUY"\nnotional="9000"\n'), *ledger_arg(tmp_path)])
     assert [p.symbol for p in captured["proposals"]] == ["TIP", "VSGX"]
 
 
 def test_max_orders_is_passed_through(monkeypatch, tmp_path):
     captured = {}
     patch(monkeypatch, captured)
-    runner.invoke(cli.app, ["place", write(tmp_path, ONE_BUY), "--max-orders", "3"])
+    runner.invoke(cli.app, ["place", write(tmp_path, ONE_BUY), "--max-orders", "3", *ledger_arg(tmp_path)])
     assert captured["max_orders"] == 3
 
 
@@ -150,7 +155,7 @@ def test_max_orders_defaults_to_one(monkeypatch, tmp_path):
     """The cautious default: a batch is placed by asking for it."""
     captured = {}
     patch(monkeypatch, captured)
-    runner.invoke(cli.app, ["place", write(tmp_path, ONE_BUY)])
+    runner.invoke(cli.app, ["place", write(tmp_path, ONE_BUY), *ledger_arg(tmp_path)])
     assert captured["max_orders"] == 1
 
 
@@ -159,7 +164,7 @@ def test_a_symbol_with_no_quote_is_not_sized(monkeypatch, tmp_path):
     available' -- the CLI must not invent a price to get past this."""
     captured = {}
     patch(monkeypatch, captured, quote_data={})
-    result = runner.invoke(cli.app, ["place", write(tmp_path, ONE_BUY)])
+    result = runner.invoke(cli.app, ["place", write(tmp_path, ONE_BUY), *ledger_arg(tmp_path)])
     assert result.exit_code == 0
     assert captured["proposals"][0].quantity == Decimal("0")
 
@@ -171,7 +176,7 @@ def test_a_stale_quote_is_not_sized(monkeypatch, tmp_path):
     patch(monkeypatch, captured, quote_data={
         "VSGX": TradableQuote("VSGX", Decimal("54.18"), Decimal("54.20"),
                               NOW - dt.timedelta(hours=2))})
-    runner.invoke(cli.app, ["place", write(tmp_path, ONE_BUY)])
+    runner.invoke(cli.app, ["place", write(tmp_path, ONE_BUY), *ledger_arg(tmp_path)])
     assert captured["proposals"][0].quantity == Decimal("0")
 
 
@@ -179,7 +184,7 @@ def test_a_malformed_file_places_nothing(monkeypatch, tmp_path):
     captured = {}
     patch(monkeypatch, captured)
     result = runner.invoke(cli.app, ["place", write(
-        tmp_path, '[[order]]\nsymbol="V"\nside="buy"\nnotional="1"\n')])
+        tmp_path, '[[order]]\nsymbol="V"\nside="buy"\nnotional="1"\n'), *ledger_arg(tmp_path)])
     assert result.exit_code != 0
     assert "side" in result.stdout
     assert "proposals" not in captured
@@ -188,7 +193,7 @@ def test_a_malformed_file_places_nothing(monkeypatch, tmp_path):
 def test_a_missing_file_places_nothing(monkeypatch, tmp_path):
     captured = {}
     patch(monkeypatch, captured)
-    result = runner.invoke(cli.app, ["place", str(tmp_path / "nope.toml")])
+    result = runner.invoke(cli.app, ["place", str(tmp_path / "nope.toml"), *ledger_arg(tmp_path)])
     assert result.exit_code != 0
     assert "proposals" not in captured
 
@@ -196,7 +201,7 @@ def test_a_missing_file_places_nothing(monkeypatch, tmp_path):
 def test_place_never_prints_a_full_account_number(monkeypatch, tmp_path):
     captured = {}
     patch(monkeypatch, captured)
-    result = runner.invoke(cli.app, ["place", write(tmp_path, ONE_BUY)])
+    result = runner.invoke(cli.app, ["place", write(tmp_path, ONE_BUY), *ledger_arg(tmp_path)])
     assert "123456789" not in result.stdout
     assert "****6789" in result.stdout
 
@@ -204,5 +209,82 @@ def test_place_never_prints_a_full_account_number(monkeypatch, tmp_path):
 def test_dry_run_says_it_placed_nothing(monkeypatch, tmp_path):
     captured = {}
     patch(monkeypatch, captured)
-    result = runner.invoke(cli.app, ["place", write(tmp_path, ONE_BUY)])
+    result = runner.invoke(cli.app, ["place", write(tmp_path, ONE_BUY), *ledger_arg(tmp_path)])
     assert "nothing was placed" in result.stdout.lower()
+
+
+# --- fill tracking ------------------------------------------------------
+
+
+def test_a_placed_order_is_recorded_in_the_ledger(monkeypatch, tmp_path):
+    captured = {}
+    patch(monkeypatch, captured, report=ExecutionReport(
+        outcomes=(Outcome("VSGX", "BUY", "placed", "BUY 108 @ 82.85", order_id=7,
+                          notional=Decimal("8947.80"), shares=108,
+                          limit_price=Decimal("82.85")),),
+        armed=True))
+    db = tmp_path / "l.db"
+    result = runner.invoke(cli.app, ["place", write(tmp_path, ONE_BUY), "--live",
+                                     "--ledger", str(db)])
+    assert result.exit_code == 0, result.output
+    with Ledger(db) as led:
+        (p,) = led.unsettled_placements()
+    assert (p.symbol, p.side, p.shares, p.limit_price, p.order_id, p.status) == (
+        "VSGX", "BUY", 108, Decimal("82.85"), 7, "PLACED")
+    assert p.account == "6789"
+    assert "recorded" in result.output.lower()
+
+
+def test_a_dry_run_records_nothing(monkeypatch, tmp_path):
+    captured = {}
+    patch(monkeypatch, captured)
+    db = tmp_path / "l.db"
+    runner.invoke(cli.app, ["place", write(tmp_path, ONE_BUY), "--ledger", str(db)])
+    with Ledger(db) as led:
+        assert led.placements() == []
+
+
+def test_an_unsettled_placement_refuses_the_same_order_again(monkeypatch, tmp_path):
+    """The broker's list is same-day. Yesterday's fill left in the file is
+    placed again unless something remembers."""
+    captured = {}
+    patch(monkeypatch, captured)
+    db = tmp_path / "l.db"
+    with Ledger(db) as led:
+        led.record_placement(PlacementRow("r", "6789", "VSGX", "BUY", 108, Decimal("82.85"),
+                                          7, NOW - dt.timedelta(days=1), "PLACED", None))
+    result = runner.invoke(cli.app, ["place", write(tmp_path, ONE_BUY), "--ledger", str(db)])
+    assert result.exit_code == 1
+    assert "VSGX" in result.output and "unsettled" in result.output.lower()
+    assert "investbot sync" in result.output
+    assert "proposals" not in captured      # never reached the pipeline
+
+
+def test_a_settled_placement_does_not_block(monkeypatch, tmp_path):
+    captured = {}
+    patch(monkeypatch, captured)
+    db = tmp_path / "l.db"
+    with Ledger(db) as led:
+        led.record_placement(PlacementRow("r", "6789", "VSGX", "BUY", 108, Decimal("82.85"),
+                                          7, NOW - dt.timedelta(days=1), "PLACED", None))
+        led.settle_placement(7, status="FILLED", settled_at=NOW)
+    result = runner.invoke(cli.app, ["place", write(tmp_path, ONE_BUY), "--ledger", str(db)])
+    assert result.exit_code == 0, result.output
+    assert [p.symbol for p in captured["proposals"]] == ["VSGX"]
+
+
+def test_only_the_blocked_order_is_dropped(monkeypatch, tmp_path):
+    captured = {}
+    patch(monkeypatch, captured,
+          quote_data=quotes(TIP=("106.80", "106.83"), VSGX=("54.18", "54.20")))
+    db = tmp_path / "l.db"
+    with Ledger(db) as led:
+        led.record_placement(PlacementRow("r", "6789", "TIP", "BUY", 3, Decimal("106.83"),
+                                          7, NOW - dt.timedelta(days=1), "PLACED", None))
+    result = runner.invoke(cli.app, ["place", write(
+        tmp_path,
+        '[[order]]\nsymbol="TIP"\nside="BUY"\nnotional="322"\n'
+        '[[order]]\nsymbol="VSGX"\nside="BUY"\nnotional="9000"\n'), "--ledger", str(db)])
+    assert result.exit_code == 0, result.output
+    assert [p.symbol for p in captured["proposals"]] == ["VSGX"]
+    assert "REFUSED" in result.output and "TIP" in result.output
