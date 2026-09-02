@@ -50,7 +50,7 @@ def test_preview_orders_hardcodes_dry_run(monkeypatch):
         return ExecutionReport(armed=False)
 
     monkeypatch.setattr(mcp_server, "execute_orders", fake_execute)
-    monkeypatch.setattr("investbot.cli._execution_inputs", lambda *a, **kw: _inputs())
+    monkeypatch.setattr("investbot.cli.trade._execution_inputs", lambda *a, **kw: _inputs())
     monkeypatch.setattr(mcp_server, "_policy", lambda: None)
     monkeypatch.setattr(mcp_server, "_limits", lambda: None)
 
@@ -62,7 +62,7 @@ def test_preview_orders_hardcodes_dry_run(monkeypatch):
 def test_preview_result_is_json_serializable(monkeypatch):
     monkeypatch.setattr(mcp_server, "execute_orders", lambda p, **kw: ExecutionReport(
         outcomes=(Outcome("VTI", "BUY", "would_place", "BUY 10 @ 100.10"),)))
-    monkeypatch.setattr("investbot.cli._execution_inputs", lambda *a, **kw: _inputs())
+    monkeypatch.setattr("investbot.cli.trade._execution_inputs", lambda *a, **kw: _inputs())
     monkeypatch.setattr(mcp_server, "_policy", lambda: None)
     monkeypatch.setattr(mcp_server, "_limits", lambda: None)
     result = mcp_server.preview_orders()
@@ -72,7 +72,7 @@ def test_preview_result_is_json_serializable(monkeypatch):
 
 def test_preview_reports_it_cannot_place(monkeypatch):
     monkeypatch.setattr(mcp_server, "execute_orders", lambda p, **kw: ExecutionReport())
-    monkeypatch.setattr("investbot.cli._execution_inputs", lambda *a, **kw: _inputs())
+    monkeypatch.setattr("investbot.cli.trade._execution_inputs", lambda *a, **kw: _inputs())
     monkeypatch.setattr(mcp_server, "_policy", lambda: None)
     monkeypatch.setattr(mcp_server, "_limits", lambda: None)
     assert "--live" in mcp_server.preview_orders()["note"]

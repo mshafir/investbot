@@ -42,7 +42,7 @@ def patch(monkeypatch, captured, quote_data=None):
     monkeypatch.setattr(cli, "_load_policy", lambda p: object())
     monkeypatch.setattr(cli, "load_limits",
                         lambda p: SimpleNamespace(max_quote_age_s=600))
-    monkeypatch.setattr(cli, "_execution_inputs", lambda *a, **kw: {
+    monkeypatch.setattr(cli.trade, "_execution_inputs", lambda *a, **kw: {
         "session": object(),
         "account": SimpleNamespace(account_number="123456789",
                                    display_number="****6789"),

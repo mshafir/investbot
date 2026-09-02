@@ -525,7 +525,7 @@ def preview_orders() -> dict:
     """
 
     def run():
-        from .cli import _execution_inputs
+        from .cli.trade import _execution_inputs
 
         inputs = _execution_inputs(_policy(), "portfolio.toml")
         proposals = inputs.pop("proposals")

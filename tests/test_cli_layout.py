@@ -16,6 +16,7 @@ import pytest
     ("lookthrough", {"sector_exposure_command", "lookthrough", "overlap"}),
     ("tax", {"import_transactions", "lots", "harvest", "ledger_export",
              "import_positions", "import_realized", "import_lots", "gains", "sync"}),
+    ("trade", {"place", "execute", "orders"}),
 ])
 def test_module_registers_exactly_its_commands(module, commands):
     from investbot import cli
