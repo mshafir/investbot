@@ -27,7 +27,7 @@ inconveniences until you know what they are standing in front of.
    spread guard                │
    whole-share rounding        │
    explicit-limit check        │
-   risk gate (4 caps)          │
+   risk gate (5 caps)          │
    same-day duplicate          │
    ▼                           │
    broker.preview_order  (the broker validates, places nothing)
@@ -158,8 +158,8 @@ Orders are `DAY`. They expire at the close rather than resting overnight.
 
 ### 9. The risk gate
 
-Four numeric caps, all in `risk.toml`, all evaluated together so every
-violation is reported rather than just the first:
+Five caps, all in `risk.toml`, all evaluated together so every violation
+is reported rather than just the first:
 
 - **`max_order_value`** -- the most one order may be worth. A blast-radius
   cap on a fat finger. Set it above your largest intended order; too low
@@ -172,15 +172,22 @@ violation is reported rather than just the first:
   cross-file test now derives the floor from the policy.
 - **`max_orders_per_day`** -- counted against orders Schwab reports for
   today, not just this run. The backstop behind `--max-orders`.
-- **`allowed_asset_types`**, plus `allow_options`, `allow_short`,
-  `allow_margin` -- all off by default.
+- **settled cash** -- unless `allow_margin` is true, a BUY may not exceed
+  the account's settled cash less the buys already accepted in this run.
+  Sale proceeds do not count; they are not settled today. The gate had no
+  cash check until 2026-09-03, when a dry run of a $60,000 deployment
+  drafted before the wire had posted showed that on a margin account every
+  line would have filled as a debit.
+- **`allowed_asset_types`**, plus `allow_options`, `allow_short` -- all
+  off by default.
 
 ### 10. Same-day duplicate
 
-An order for the same symbol and side as one Schwab already shows for
-**today** is refused. Note the limit: this is same-day only. A filled order
-left in `orders.toml` will be placed again tomorrow. Clear the file after
-every run; making this multi-day is on the roadmap.
+An order for the same symbol and side as one the broker already shows for
+**today** is refused. The multi-day case is the ledger's `placements`
+table: `place` records every accepted order and refuses one with an
+unsettled placement, and `investbot sync` settles them and clears the
+filled lines from `orders.toml`.
 
 ### 11. `previewOrder`
 

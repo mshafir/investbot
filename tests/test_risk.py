@@ -354,3 +354,53 @@ def test_example_risk_toml_declares_the_quote_age():
     One in code and one in config was how the wrong one got tuned."""
     limits = load_limits(Path(__file__).parent.parent / "risk.example.toml")
     assert limits.max_quote_age_s == 600
+
+
+# --- settled cash -------------------------------------------------------------
+
+
+def test_a_buy_beyond_settled_cash_is_refused_when_margin_is_disallowed():
+    """The gate had no cash check. On a margin account a deployment armed
+    before the wire landed would have filled as a debit; allow_margin was
+    parsed and never read."""
+    decision = RiskGate(LIMITS).evaluate(
+        order(quantity="10", price="100"), portfolio_value=Decimal("1000000"),
+        existing_position_value=Decimal("0"), orders_today=0,
+        cash_available=Decimal("999.99"),
+    )
+    assert not decision.allowed
+    assert any("settled cash" in r for r in decision.reasons)
+
+
+def test_a_buy_within_settled_cash_is_allowed():
+    decision = RiskGate(LIMITS).evaluate(
+        order(quantity="10", price="100"), portfolio_value=Decimal("1000000"),
+        existing_position_value=Decimal("0"), orders_today=0,
+        cash_available=Decimal("1000"),
+    )
+    assert decision.allowed
+
+
+def test_allow_margin_true_lifts_the_cash_check():
+    limits = RiskLimits(**{**LIMITS.__dict__, "allow_margin": True})
+    decision = RiskGate(limits).evaluate(
+        order(quantity="10", price="100"), portfolio_value=Decimal("1000000"),
+        existing_position_value=Decimal("0"), orders_today=0,
+        cash_available=Decimal("0"),
+    )
+    assert decision.allowed
+
+
+def test_a_sell_is_never_checked_against_cash():
+    decision = RiskGate(LIMITS).evaluate(
+        order(side="SELL", quantity="10", price="100"), portfolio_value=Decimal("1000000"),
+        existing_position_value=Decimal("5000"), orders_today=0,
+        cash_available=Decimal("0"),
+    )
+    assert decision.allowed
+
+
+def test_unknown_cash_skips_the_check():
+    """None means the caller could not say; the other guards still apply,
+    and callers that can know the cash are expected to pass it."""
+    assert evaluate(order()).allowed

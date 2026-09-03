@@ -113,6 +113,9 @@ def execute_orders(
     outcomes: list[Outcome] = []
     orders_today = len(placed_today(open_orders, today))
     accepted = 0
+    # Settled cash not yet spoken for by an earlier buy in this run. Sale
+    # proceeds are not added back: they are not settled cash today.
+    cash_left = account.balances.cash_balance
 
     for proposal in proposals:
         symbol, side = proposal.symbol, proposal.side
@@ -163,6 +166,7 @@ def execute_orders(
             portfolio_value=account.balances.liquidation_value,
             existing_position_value=_position_value(account, symbol),
             orders_today=orders_today,
+            cash_available=cash_left,
         )
         if not decision.allowed:
             note("refused", "; ".join(decision.reasons))
@@ -182,6 +186,9 @@ def execute_orders(
             # we no longer understand the connection. Stop rather than guess.
             audit.record("aborted", reason=str(exc))
             return ExecutionReport(tuple(outcomes), True, str(exc), armed)
+
+        if side == "BUY":
+            cash_left -= placeable.notional
 
         if not armed:
             note("would_place", f"{side} {placeable.shares} @ {placeable.limit_price}",

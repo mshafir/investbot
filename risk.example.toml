@@ -39,6 +39,9 @@ allowed_asset_types = ["EQUITY", "COLLECTIVE_INVESTMENT", "MUTUAL_FUND"]
 
 # Instrument classes. All disabled until explicitly enabled.
 allow_options = false
+# false: a BUY may not exceed the account's settled cash, less the buys
+# already accepted in the run. On a margin account the broker would fill
+# it as a debit otherwise -- a deployment drafted before the wire lands.
 allow_margin = false
 allow_short = false
 

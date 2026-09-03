@@ -82,8 +82,16 @@ class RiskGate:
         portfolio_value: Decimal,
         existing_position_value: Decimal,
         orders_today: int,
+        cash_available: Decimal | None = None,
     ) -> Decision:
-        """Return a Decision listing every violated limit, not just the first."""
+        """Return a Decision listing every violated limit, not just the first.
+
+        `cash_available` is the settled cash still unspent in this run. When
+        margin is disallowed a BUY beyond it is refused: on a margin account
+        the broker would fill it as a debit, which is exactly what a
+        deployment armed before the wire landed once nearly did. None means
+        the caller cannot say, and the check is skipped.
+        """
         limits = self._limits
         reasons: list[str] = []
 
@@ -121,6 +129,17 @@ class RiskGate:
                     f"resulting position {resulting_pct:.4f} exceeds "
                     f"max position fraction {limits.max_position_pct}"
                 )
+
+        if (
+            cash_available is not None
+            and not limits.allow_margin
+            and order.side == "BUY"
+            and order.estimated_value > cash_available
+        ):
+            reasons.append(
+                f"buy of {order.estimated_value:.2f} exceeds settled cash "
+                f"{cash_available:.2f} (allow_margin is false)"
+            )
 
         if orders_today >= limits.max_orders_per_day:
             reasons.append(

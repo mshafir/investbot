@@ -116,6 +116,10 @@ wanting to violate one, that is a design discussion, not a quick edit.
   (from a stored credential), `brokers.AUTH_FLOWS` (interactive login) and
   `test_conformance.CONNECTORS` must name the same set; a boundary test fails
   otherwise, so a connector cannot land without its attempt count being tested.
+- **Buys are checked against settled cash** unless `allow_margin` is true,
+  net of the buys already accepted in the run; sale proceeds do not count.
+  The gate had no cash check until 2026-09-03, and on a margin account a
+  deployment armed before the wire posted would have filled as a debit.
 - **Two independent flags arm execution:** `execution_enabled` in `risk.toml`
   and `--live` at the call site. MCP tools may never pass `live=True`.
 - **Only `investbot place` may arm.** `execute` was disarmed 2026-09-02 and
