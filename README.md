@@ -189,6 +189,26 @@ symbol, CUSIP, share count or dollar amount survives.
 Tests marked `local_only` read your private `portfolio.toml` and
 `risk.toml` pair and skip on a checkout that has none.
 
+## Skills for an agent
+
+`.claude/skills/` holds four Claude Code skills, one per way a session
+with this repo tends to start. Each is a fixed sequence and a fixed output
+shape, so what changed stands out and what must not happen does not.
+
+| skill | when it loads | what it holds |
+|---|---|---|
+| `onboarding-investbot` | a fresh checkout, a new user, or another brokerage | the interview: broker (Schwab, build a connector, or offline only), intent and priorities into `portfolio.toml` and `[[goals]]`, tax facts into `CLAUDE.local.md`, authorisation into `risk.toml`, ledger seeding, `doctor` |
+| `briefing-portfolio` | "where do we stand", "what next", the start of any session | the read in a fixed order, the standing notes checked against it, the plan read through the goals, next steps ordered with data freshness first |
+| `deploying-cash` | new money to invest | see the cash before sizing (the gate does not check it), size to class deficits through the goals, `orders.toml` with declined trades as comments, dry run, the execution gate |
+| `rebalancing-and-harvesting` | drift to correct or losses to harvest | fresh export mandatory, the harvest and rebalance judgment calls, quarantine bookkeeping, the same execution gate |
+
+The execution gate is the same in both trading skills and is stated in
+`CLAUDE.md`: an agent drafts and dry-runs; placing needs the user to
+confirm that dry run in words after seeing it, first order alone, then the
+rest. A go-ahead given before the dry run existed does not count.
+`tests/test_skills.py` checks each skill's frontmatter and that both
+trading skills carry the gate.
+
 ## Layout
 
 ```

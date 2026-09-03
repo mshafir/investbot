@@ -52,9 +52,12 @@ description in `docs/JUDGMENT.md`. The short version:
   reason. A declined trade and a forgotten one look identical otherwise.
 - Never edit `risk.toml` to make an order pass. If the gate refuses it,
   the question is the trade, not the gate.
-- **Never arm.** Draft the file, dry-run it, stop. A person runs `--live`.
-  "Draft the trades" is not "place them"; the armed batch is confirmed in
-  words, each time.
+- **Never arm on a prior instruction.** Draft the file, dry-run it, stop.
+  Placing needs the user to confirm *that dry run* in words after seeing
+  it; "draft the trades" is not "place them", and a go-ahead given before
+  the dry run existed does not count. Then `--live --max-orders 1`, report
+  the fill, and confirm again for the rest. The skills under
+  `.claude/skills/` carry this gate.
 - Clear `orders.toml` after every run. The duplicate check is same-day only.
 
 ## Non-negotiables
