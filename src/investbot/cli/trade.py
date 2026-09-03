@@ -230,13 +230,15 @@ def place(
 
         header = "LIVE" if report.armed else "DRY RUN"
         typer.echo(f"\n{header} - account {header_account} - {path}")
-        reasons = {r.symbol: r.reason for r in batch}
-        for outcome in report.outcomes:
+        # One outcome per request, in file order, so the reason is read off
+        # the same line rather than keyed by symbol -- a symbol split over
+        # several lines showed the last line's reason on every one.
+        for outcome, request in zip(report.outcomes, batch):
             line = f"  {outcome.status.upper():<12}{outcome.symbol:<8}{outcome.detail}"
             if outcome.order_id:
                 line += f"  [order {outcome.order_id}]"
-            if reasons.get(outcome.symbol):
-                line += f"  ({reasons[outcome.symbol]})"
+            if request.reason:
+                line += f"  ({request.reason})"
             typer.echo(line)
 
     if not armed:

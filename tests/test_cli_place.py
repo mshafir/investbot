@@ -400,3 +400,20 @@ def test_placements_are_recorded_under_their_own_account(monkeypatch, tmp_path):
     with Ledger(db) as led:
         by_symbol = {p.symbol: p.account for p in led.unsettled_placements()}
     assert by_symbol == {"VSGX": "6789", "SUSL": "4321"}
+
+
+def test_each_line_of_a_repeated_symbol_shows_its_own_reason(monkeypatch, tmp_path):
+    """Reasons were keyed by symbol, so every line of a split order showed
+    the last line's reason."""
+    captured = {}
+    patch(monkeypatch, captured)
+    body = (
+        '[[order]]\nsymbol="VSGX"\nside="BUY"\nnotional="4000"\nreason="first slice"\n'
+        '[[order]]\nsymbol="VSGX"\nside="BUY"\nnotional="5000"\nreason="second slice"\n'
+    )
+    result = runner.invoke(cli.app, ["place", write(tmp_path, body), "--max-orders", "5",
+                                     *ledger_arg(tmp_path)])
+    assert result.exit_code == 0, result.output
+    lines = [l for l in result.output.splitlines() if "VSGX" in l and "slice" in l]
+    assert len(lines) == 2
+    assert "first slice" in lines[0] and "second slice" in lines[1]
