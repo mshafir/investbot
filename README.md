@@ -1,18 +1,18 @@
 # investbot
 
-An agent that advises on, and executes against, a Charles Schwab portfolio.
+An agent that advises on, and executes against, a brokerage portfolio.
 It inspects positions, measures drift from a target allocation, finds
 tax-loss harvests, sees through funds to issuer-level exposure, backtests
 rebalancing policies on dividend-adjusted history, and places orders --
 but only orders you wrote down and read back first.
 
-**Schwab is the reference connector.** Everything that knows Schwab's wire
-format lives under `src/investbot/brokers/schwab/`, behind one `Broker`
-interface that the strategies, the ledger, the tax logic and the execution
-pipeline talk to. Another brokerage is a connector package, not a rewrite;
-see [docs/CONNECTORS.md](docs/CONNECTORS.md). Schwab's asset-type
-vocabulary is kept as investbot's, and its CSV exports are the only source
-of lot-level basis, so a second connector brings its own importers.
+**One brokerage per installation, behind one interface.** Everything that
+knows a broker's wire format lives in a connector package under
+`src/investbot/brokers/`; the strategies, the ledger, the tax logic and
+the execution pipeline talk to `Broker` and never to a connector. Charles
+Schwab is the reference connector and the one this was built against.
+Another brokerage is a connector package, not a rewrite; see
+[Brokers](#brokers) below and [docs/CONNECTORS.md](docs/CONNECTORS.md).
 
 **Not investment advice.** It is a tool that does arithmetic on your
 account and puts the result in front of you. Every trade it places is one
@@ -23,26 +23,36 @@ arm it.
 
 Read these first; they are the limits that shape everything else.
 
-- **No unattended operation.** Schwab refresh tokens expire in exactly
-  7 days and renewing one needs an interactive login. Nothing here can run
-  for a week without you.
-- **No paper trading.** Schwab does not offer it. The first real order
-  this system places is the only untested line in it; `previewOrder`
-  validates everything up to that line.
+- **No unattended operation.** A Schwab refresh token lasts exactly 7
+  days and renewing one needs an interactive login; the connector checks
+  it before every call and stops rather than half-completing. Nothing
+  here can run for a week without you.
+- **No paper trading.** Schwab does not offer it, and the pipeline does not
+  fake one. The first real order this system places is the only untested
+  line in it; the broker's preview call validates everything up to that
+  line.
 - **No bulk execution.** `investbot execute` shows what the rebalancing
   strategy *would* do and cannot place anything. Only `investbot place`
-  can reach `/orders`, and it reads a file you wrote.
+  can reach a broker's order endpoint, and it reads a file you wrote.
 - **No market orders.** Every order is a limit order, priced at the touch
   and spread-guarded. There is no code path that sends `MARKET`.
+- **No retried order.** Every connector's `place_order` attempts exactly
+  once. A timeout or an unrecognised response aborts the whole run rather
+  than trying again, because a retried POST at a broker without an
+  idempotency key is a double execution.
 - **No cost-basis estimation.** Tax-loss harvest candidates appear only
-  when the reconstructed lot count reconciles exactly against Schwab's
-  live count. Anything less is reported as a gap, never guessed.
+  when the reconstructed lot count reconciles exactly against the
+  broker's live count. Anything less is reported as a gap, never guessed.
+- **No aggregation across brokerages.** One connector is selected per
+  installation. Combining accounts at two brokers is a different project.
 
 ## Quickstart
 
-You need Python 3.12, [uv](https://docs.astral.sh/uv/), and a Schwab
-developer app with the Accounts and Trading entitlement. Market Data
-(quotes) is a separate entitlement and is needed to place orders.
+You need Python 3.12, [uv](https://docs.astral.sh/uv/), and credentials
+for a brokerage that has a connector. Out of the box that means Schwab: a
+developer app with the Accounts and Trading entitlement, plus Market Data
+(quotes), which is approved separately and is needed to place orders. For
+another brokerage, see [Brokers](#brokers) first.
 
 ```bash
 git clone <this repo> && cd investbot
@@ -54,7 +64,7 @@ uv run investbot init          # copies the example configs into place
 
 | file | what it is |
 |---|---|
-| `.env` | your Schwab app key, secret, callback URL, and the contact address EDGAR requires |
+| `.env` | which connector (`BROKER`, default `schwab`), its credentials, and the contact address EDGAR requires |
 | `portfolio.toml` | your asset classes, targets, symbol mapping, and goals |
 | `risk.toml` | the trading limits: allowlist, order caps, spread guard, master switch |
 | `orders.toml` | the orders to place -- empty until you write some |
@@ -62,7 +72,7 @@ uv run investbot init          # copies the example configs into place
 Then:
 
 ```bash
-uv run investbot auth          # one-time browser login; token lasts 7 days
+uv run investbot auth          # the connector's login; Schwab's token lasts 7 days
 uv run investbot positions     # confirm it can see your accounts
 uv run investbot drift         # how far each class is from target
 uv run investbot doctor        # portfolio.toml and risk.toml agree; nothing is stale
@@ -82,7 +92,8 @@ positions   balances   allocation   drift   expenses   quotes
 sector-exposure   lookthrough   overlap   substitutes
 ```
 
-**Tax** -- reads a local ledger you populate from Schwab's CSV exports:
+**Tax** -- reads a local ledger you populate from your broker's CSV
+exports (the importers are Schwab's; see [Brokers](#brokers)):
 
 ```
 import-transactions   import-positions   import-lots   import-realized
@@ -100,7 +111,7 @@ goals      the soft rules, printed for whoever is translating a plan
 plan       sequence harvest, rebalance and deployment into one safe plan
 execute    what the rebalancer would do. Reporting only; cannot place.
 place      place the orders in orders.toml. Dry-run unless --live.
-orders     recent orders as Schwab records them
+orders     recent orders as the broker records them
 ```
 
 **Backtest:**
@@ -126,8 +137,8 @@ declared in `portfolio.toml`, and applying them is the job of whoever
 turns the plan into `orders.toml`. See [docs/JUDGMENT.md](docs/JUDGMENT.md).
 
 Then `place` runs every order through the gate described in
-[docs/SAFETY.md](docs/SAFETY.md) and, if armed, POSTs each one exactly
-once.
+[docs/SAFETY.md](docs/SAFETY.md) and, if armed, hands each one to the
+broker exactly once.
 
 ## Using it with an agent
 
@@ -138,12 +149,58 @@ asserts it never passes `live=True`. An agent can inspect, plan, and draft
 `orders.toml`; a person runs the armed command. `CLAUDE.md` is written for
 that agent and is the densest description of the invariants in the repo.
 
+## Brokers
+
+`investbot.brokers.protocol.Broker` is nine methods: credential status,
+accounts, account references, quotes, market hours, orders,
+transactions, preview an order, place an order. Everything above it --
+`execute.py`, the CLI, the MCP server, the ledger, the planner -- imports
+the protocol and the neutral models it speaks in, and a boundary test
+fails if any of them names a connector. `BROKER=<name>` in `.env` selects
+the connector; `investbot auth` runs whichever login that connector
+defines.
+
+Two connectors ship:
+
+| name | what it is |
+|---|---|
+| `schwab` | the reference connector, and the default. Everything that knows Schwab's wire format lives under `brokers/schwab/`: OAuth, the retrying GET transport, the parsers, the one POST, and the CSV export importers |
+| `fake` | the in-memory `Broker` every test runs against. A test double, never a stand-in for real data |
+
+Writing a third is a package under `brokers/` with the nine methods, a
+`from_settings` and an `authorize` classmethod, and two registry lines.
+[docs/CONNECTORS.md](docs/CONNECTORS.md) is the contract. The part a
+contributor can get wrong in a way that costs money is `place_order`,
+so it is enforced three ways: a boundary test scans every connector's
+order methods for a loop or a call to the retrying transport, a
+conformance suite counts attempts against every registered connector,
+and a connector cannot be registered without a conformance entry. The
+gate, the audit log, the redaction and the abort-on-ambiguity all live
+above the seam, where a connector cannot route around them.
+
+What the seam deliberately does **not** abstract:
+
+- **The asset-type vocabulary is Schwab's.** `EQUITY`,
+  `COLLECTIVE_INVESTMENT` (ETFs), `FIXED_INCOME`, `MUTUAL_FUND`, `OPTION`.
+  A connector maps its broker's types onto these; a neutral enum would be
+  a mapping table nobody has data for.
+- **The CSV export importers are Schwab's.** No live API at any broker
+  exposes lot-level cost basis, so the tax ledger is seeded from files
+  the broker's website exports, and those are per-broker formats. A
+  second connector brings its own importers; nothing generic consumes
+  them.
+- **One broker per installation.** Selected by config, not aggregated.
+
 ## Things that will bite you
 
-Learned against the live APIs. Do not re-derive these.
+Learned against the live APIs. Do not re-derive these. The first two are
+general; the rest are Schwab's, and each is the kind of thing a new
+connector will have its own version of.
 
 - **`yf.download` defaults to `period="1mo"`.** Always pass
   `period="max"` or you silently backtest on ~24 rows.
+- **Money market funds return 0.0% in every price source.** Their return
+  is distributions. They are modelled as cash accruing a declared yield.
 - **Schwab price history is split-adjusted but not dividend-adjusted.**
   Use yfinance for total return.
 - **`quote.quoteTime` is epoch milliseconds**, and it records when the
@@ -154,10 +211,11 @@ Learned against the live APIs. Do not re-derive these.
 - **The API's fixed-income cost basis is unusable** -- quantity in $1,000
   units, price per $100 face. The real basis comes from the positions
   export.
-- **Money market funds return 0.0% in every price source.** Their return
-  is distributions. They are modelled as cash accruing a declared yield.
 - **`markets.isOpen` means "today is a trading day"**, not "open right
   now."
+- **Orders and transactions return 400 without an explicit date range**,
+  capped at 60 days back. The connector clamps `since` to what the API
+  will answer; the exports establish history beyond it.
 
 ## Upstream dependencies to know about
 
@@ -170,8 +228,10 @@ Learned against the live APIs. Do not re-derive these.
   `.env`; the tool refuses to call EDGAR without it rather than sending a
   placeholder. Rate limit is 10 requests/second. Responses are cached
   under `.cache/`.
-- **schwab-py** handles OAuth and nothing else here. Everything above it
-  is plain `httpx` against Schwab's REST API.
+- **schwab-py** handles the Schwab connector's OAuth and nothing else.
+  It is imported in exactly one module, `brokers/schwab/auth.py`, and a
+  test keeps it there; the rest of the connector is plain `httpx` against
+  Schwab's REST API. Another connector need not depend on it.
 
 ## Testing
 
@@ -214,6 +274,7 @@ trading skills carry the gate.
 ```
 src/investbot/
   brokers/
+    __init__.py  REGISTRY and AUTH_FLOWS; load_broker picks one by BROKER
     protocol.py  the Broker interface and the neutral models it speaks in
     http.py      placed / rejected / ambiguous, from an HTTP status
     fake.py      the in-memory Broker every test runs against
