@@ -340,14 +340,24 @@ def import_lots(
     live = {
         p.symbol: p.quantity for a in accounts for p in a.positions
     }.get(ticker)
-    total = sum(lot.quantity for lot in lots)
 
+    # The export is every open lot of this holding, so it REPLACES the
+    # holding's lots rather than joining them. Dropping only position-level
+    # basis left lots `sync` had built in place, and since its "61.0" and
+    # the export's "61" key differently, the same lot was held twice.
     with Ledger(ledger_path) as ledger:
-        replaced = ledger.drop_lots(
-            symbol=ticker, account=resolved, granularity=GRANULARITY_POSITION
+        replaced = any(
+            lot.granularity == GRANULARITY_POSITION
+            for lot in ledger.lots(ticker)
+            if lot.account == resolved
         )
-        ledger.record_lots(lots)
+        ledger.replace_symbol_lots(account=resolved, symbol=ticker, lots=lots)
         ledger.mark_all_applied({ticker})
+        # Reconcile what the ledger now holds, not what the file said.
+        total = sum(
+            (lot.quantity for lot in ledger.lots(ticker) if lot.account == resolved),
+            Decimal("0"),
+        )
 
     typer.echo(f"Imported {len(lots)} lots of {ticker} for ****{resolved}.")
     if replaced:
