@@ -244,10 +244,15 @@ def ticker_to_series(
 
 
 def _latest_accession(series_id: str, *, fetch) -> str | None:
-    """The newest NPORT-P accession number for a series."""
+    """The newest NPORT-P accession number for a series.
+
+    `count` must be one of 10, 20, ... 100, 500: anything else is a 400
+    ("Invalid count"). It was 5 until 2026-12-09, when EDGAR started
+    enforcing that and every look-through failed.
+    """
     url = (
         f"{SEC_HOST}/cgi-bin/browse-edgar?action=getcompany&CIK={series_id}"
-        "&type=NPORT-P&dateb=&owner=include&count=5&output=atom"
+        "&type=NPORT-P&dateb=&owner=include&count=10&output=atom"
     )
     body = fetch(url)
     try:

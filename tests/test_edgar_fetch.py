@@ -177,3 +177,24 @@ def test_transient_server_errors_are_retried(monkeypatch):
         import httpx as real_httpx
 
         edgar.httpx = real_httpx  # type: ignore[attr-defined]
+
+
+#: The values browse-edgar accepts for `count`, from its own 400 response
+#: (2026-12-09): "Count must be one of: 10, 20, ... 100, 500."
+_EDGAR_COUNTS = {"10", "20", "30", "40", "50", "60", "70", "80", "90", "100", "500"}
+
+
+def test_filing_index_asks_for_a_count_edgar_accepts(tmp_path):
+    """count=5 started returning HTTP 400 and broke `investbot substitutes`
+    for every fund. A stubbed fetcher answers any URL, so assert the query
+    directly."""
+    from urllib.parse import parse_qs, urlparse
+
+    fetcher = FakeFetcher()
+    edgar.fetch_holdings("SUSL", fetch=fetcher, cache_dir=tmp_path)
+    index = [u for u in fetcher.urls if "browse-edgar" in u]
+    assert len(index) == 1
+    query = parse_qs(urlparse(index[0]).query, keep_blank_values=True)
+    assert query["count"][0] in _EDGAR_COUNTS
+    assert query["type"] == ["NPORT-P"]
+    assert query["output"] == ["atom"]
