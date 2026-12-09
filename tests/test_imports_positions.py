@@ -10,7 +10,7 @@ from investbot.brokers.schwab.exports import (
     position_lots,
 )
 from investbot.tlh import realized_summary
-from investbot.ledger import CONFIDENCE_EXACT, GRANULARITY_POSITION
+from investbot.ledger import CONFIDENCE_EXACT, GRANULARITY_POSITION, LotCoverage
 
 PRE = '"Positions for account Individual ...789 as of 03:12 PM ET, 2026/08/23"'
 HDR = ('"Symbol","Description","% of Acct (% of Account)","Price",'
@@ -152,16 +152,18 @@ def test_position_lots_skip_symbols_already_covered_by_lot_detail(tmp_path):
     double its share count."""
     rows = parse_positions_csv(write(tmp_path, ICLN, BGRN))
     lots = position_lots(rows, account="6789",
-                         covered={"ICLN": Decimal("1000")})
+                         covered={"ICLN": LotCoverage(Decimal("1000"), Decimal("20000"))})
     assert [lot.symbol for lot in lots] == ["BGRN"]
 
 
-def test_partial_lot_coverage_does_not_count_as_covered(tmp_path):
-    """200 of 1,000 shares is not coverage -- the rest still needs basis."""
+def test_partial_lot_coverage_emits_only_the_remainder(tmp_path):
+    """200 of 1,000 shares is not coverage -- the other 800 still need
+    basis, and only they do: the export's $20,000 less the lots' $3,000."""
     rows = parse_positions_csv(write(tmp_path, ICLN))
-    lots = position_lots(rows, account="6789",
-                         covered={"ICLN": Decimal("200")})
-    assert [lot.symbol for lot in lots] == ["ICLN"]
+    (lot,) = position_lots(rows, account="6789",
+                           covered={"ICLN": LotCoverage(Decimal("200"), Decimal("3000"))})
+    assert lot.quantity == Decimal("800")
+    assert lot.quantity * lot.cost_per_share == Decimal("17000")
 
 
 def test_no_coverage_map_behaves_as_before(tmp_path):

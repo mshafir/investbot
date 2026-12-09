@@ -9,6 +9,7 @@ from investbot import cli as _cli
 from investbot.cli import app
 from investbot.errors import InvestbotError
 from investbot.brokers.schwab.exports import (
+    contradicted_lots,
     derive_lots,
     infer_account,
     infer_account_from_file,
@@ -18,7 +19,9 @@ from investbot.brokers.schwab.exports import (
     parse_transactions_csv,
     position_lots,
 )
-from investbot.ledger import DEFAULT_LEDGER_PATH, GRANULARITY_POSITION, Ledger
+from investbot.ledger import (
+    DEFAULT_LEDGER_PATH, GRANULARITY_LOT, GRANULARITY_POSITION, Ledger,
+)
 from investbot import orderfile
 from investbot.sync import (
     apply_trade, realize_sale, reconcile_lots, rows_from_trades, settle_placements,
@@ -246,12 +249,18 @@ def import_positions(
         ledger.record_holdings(rows, account=resolved, as_of=_dt.date.today())
         covered = ledger.lot_coverage(account=resolved)
         fresh = position_lots(rows, account=resolved, covered=covered)
-        # The export restates each holding in full, so any older record for
-        # these symbols is superseded rather than added to.
+        # The export restates each holding in full, so any older position
+        # record for these symbols is superseded rather than added to; lot
+        # records the export contradicts are stale and go too. Lot records
+        # that only partly cover a holding stay: `fresh` holds just the rest.
         for lot in fresh:
             ledger.drop_lots(
                 symbol=lot.symbol, account=resolved,
                 granularity=GRANULARITY_POSITION,
+            )
+        for symbol in contradicted_lots(rows, covered=covered):
+            ledger.drop_lots(
+                symbol=symbol, account=resolved, granularity=GRANULARITY_LOT,
             )
         ledger.record_lots(fresh)
         ledger.mark_all_applied({r.symbol for r in rows})
@@ -632,10 +641,15 @@ def sync(
         for row in drift:
             if row.live > 0:
                 continue  # a partial mismatch needs a fresh lot export, not a guess
-            sales = [
-                t for t in ledger.transactions(symbol=row.symbol)
-                if t.action == "Sell"
+            # Only sales the lots do not already reflect. An import marks
+            # every earlier trade applied because its export restates the
+            # holding after them; summing those too asked for basis the
+            # ledger correctly no longer holds (NUKZ, 2026-12-09).
+            pending_sales = [
+                (key, t) for key, t in ledger.unapplied_trades()
+                if t.symbol == row.symbol and t.action == "Sell"
             ]
+            sales = [t for _, t in pending_sales]
             if not sales:
                 typer.echo(
                     f"\n  {row.symbol}: position gone but no sale recorded. "
@@ -664,6 +678,7 @@ def sync(
             ledger.drop_lots(
                 symbol=row.symbol, account=account_of, granularity="position"
             )
+            ledger.mark_applied([key for key, _ in pending_sales])
             gain = sum((c.gain_loss for c in closed_lots), Decimal("0"))
             typer.echo(
                 f"\n  {row.symbol}: realized {gain:,.2f} across "

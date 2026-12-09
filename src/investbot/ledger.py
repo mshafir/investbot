@@ -138,6 +138,16 @@ def _money(raw: str | None) -> Decimal | None:
 
 
 @dataclass(frozen=True)
+class LotCoverage:
+    """Shares of one holding already backed by verified lot-level basis,
+    and what they cost. A positions export restates the whole holding, so
+    the import needs both to record only the part the lots do not explain."""
+
+    quantity: Decimal
+    cost: Decimal
+
+
+@dataclass(frozen=True)
 class TransactionRow:
     account: str
     trade_date: date
@@ -461,17 +471,20 @@ class Ledger:
             )
         self.record_lots(lots)
 
-    def lot_coverage(self, *, account: str) -> dict[str, Decimal]:
-        """Shares per symbol backed by verified lot-level basis."""
+    def lot_coverage(self, *, account: str) -> dict[str, LotCoverage]:
+        """Shares and cost per symbol backed by verified lot-level basis."""
         rows = self._conn.execute(
-            "SELECT symbol, quantity FROM lots WHERE account = ? "
+            "SELECT symbol, quantity, cost_per_share FROM lots WHERE account = ? "
             "AND granularity = ? AND confidence = ?",
             (account, GRANULARITY_LOT, CONFIDENCE_EXACT),
         )
-        totals: dict[str, Decimal] = {}
+        totals: dict[str, LotCoverage] = {}
         for r in rows:
-            totals[r["symbol"]] = totals.get(r["symbol"], Decimal("0")) + _money(
-                r["quantity"]
+            qty = _money(r["quantity"])
+            prior = totals.get(r["symbol"], LotCoverage(Decimal("0"), Decimal("0")))
+            totals[r["symbol"]] = LotCoverage(
+                prior.quantity + qty,
+                prior.cost + qty * _money(r["cost_per_share"]),
             )
         return totals
 

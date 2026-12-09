@@ -29,6 +29,7 @@ from ...ledger import (
     GRANULARITY_LOT,
     GRANULARITY_POSITION,
     Lot,
+    LotCoverage,
     TransactionRow,
 )
 
@@ -303,38 +304,90 @@ def parse_positions_csv(path: Path | str) -> list[PositionBasis]:
     return [r for r in parsed if r.symbol not in unknown_basis]
 
 
+def _uncovered(
+    row: PositionBasis, coverage: LotCoverage | None
+) -> tuple[Decimal, Decimal] | None:
+    """The shares and basis of `row` that lot records do not already explain.
+
+    None means the lot records claim at least as much as the export -- they
+    are either the whole holding (nothing to add) or contradicted by it.
+    """
+    if coverage is None or coverage.quantity <= 0:
+        return row.quantity, row.cost_basis
+    quantity = row.quantity - coverage.quantity
+    cost = row.cost_basis - coverage.cost
+    if quantity <= 0 or cost <= 0:
+        return None
+    return quantity, cost
+
+
+def contradicted_lots(
+    rows: list[PositionBasis], *, covered: dict[str, LotCoverage]
+) -> set[str]:
+    """Symbols whose lot records the export contradicts.
+
+    The lots claim more shares (or more basis) than the export restates, so
+    they cannot be completed -- they are stale, and the export replaces
+    them. Equal coverage is not a contradiction: the lots ARE the holding.
+    """
+    out: set[str] = set()
+    for row in rows:
+        coverage = covered.get(row.symbol)
+        if coverage is None or coverage.quantity <= 0 or row.quantity <= 0:
+            continue
+        if coverage.quantity == row.quantity:
+            continue
+        if _uncovered(row, coverage) is None:
+            out.add(row.symbol)
+    return out
+
+
 def position_lots(
     rows: list[PositionBasis],
     *,
     account: str,
-    covered: dict[str, Decimal] | None = None,
+    covered: dict[str, LotCoverage] | None = None,
 ) -> list[Lot]:
     """Turn position-level basis into lots the analyzer can consume.
 
     Marked `position` granularity so downstream code knows it may propose a
     whole-position sale and nothing finer.
 
-    `covered` maps symbols to the share count already backed by verified
-    lot-level basis. A positions export restates the entire holding, so
-    emitting a position record for a symbol whose lots are already known
-    would double its share count. Partial coverage does not count -- the
-    uncovered shares still need basis from somewhere.
+    `covered` maps symbols to the shares (and their cost) already backed by
+    verified lot-level basis. A positions export restates the entire
+    holding, so:
+
+    * full coverage emits nothing -- the lots already are the holding;
+    * PARTIAL coverage emits only the remainder, priced at the export's
+      basis less the lots' cost. Emitting the whole holding beside the lots
+      double-counted them (FXF 137 + 31 = 168 on 2026-12-09), and dropping
+      the lots instead would discard the recent buys' holding periods;
+    * coverage the export contradicts (see `contradicted_lots`) emits the
+      whole holding; the caller drops the stale lots.
     """
     covered = covered or {}
-    return [
-        Lot(
-            account=account,
-            symbol=row.symbol,
-            open_date=None,
-            quantity=row.quantity,
-            cost_per_share=row.cost_basis / row.quantity,
-            confidence=CONFIDENCE_EXACT,
-            source="positions_export",
-            granularity=GRANULARITY_POSITION,
+    out: list[Lot] = []
+    for row in rows:
+        if row.quantity <= 0:
+            continue
+        coverage = covered.get(row.symbol)
+        if coverage is not None and coverage.quantity == row.quantity:
+            continue
+        remainder = _uncovered(row, coverage)
+        quantity, cost = remainder if remainder else (row.quantity, row.cost_basis)
+        out.append(
+            Lot(
+                account=account,
+                symbol=row.symbol,
+                open_date=None,
+                quantity=quantity,
+                cost_per_share=cost / quantity,
+                confidence=CONFIDENCE_EXACT,
+                source="positions_export",
+                granularity=GRANULARITY_POSITION,
+            )
         )
-        for row in rows
-        if row.quantity > 0 and covered.get(row.symbol) != row.quantity
-    ]
+    return out
 
 
 def parse_realized_csv(path: Path | str) -> list[RealizedLot]:
