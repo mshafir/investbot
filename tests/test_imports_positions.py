@@ -167,3 +167,26 @@ def test_partial_lot_coverage_does_not_count_as_covered(tmp_path):
 def test_no_coverage_map_behaves_as_before(tmp_path):
     rows = parse_positions_csv(write(tmp_path, ICLN, BGRN))
     assert len(position_lots(rows, account="6789")) == 2
+
+
+# Schwab splits a holding into sub-rows (e.g. a recent buy shown as "Non
+# Marginable") and prints the basis of each as N/A. Seen on ETHO and SWVXX in
+# a real export; the whole file used to be refused.
+ETHO_A = ('"ETHO","AMPLIFY ETHO CLIMATE LEADERSHIP U.S. ETF","N/A","80.00","100",'
+          '"$8,000.00","N/A","$0.00","30.00%","$3,000.00","--","No","N/A",'
+          '"ETFs & Closed End Funds",')
+ETHO_B = ('"ETHO","AMPLIFY ETHO CLIMATE LEADERSHIP U.S. ETF","N/A","80.00","900",'
+          '"$72,000.00","$50,000.00","$0.00","30.00%","$3,000.00","--","No","N/A",'
+          '"ETFs & Closed End Funds",')
+
+
+def test_an_unknown_basis_skips_the_symbol_instead_of_refusing_the_file(tmp_path):
+    rows = parse_positions_csv(write(tmp_path, ICLN, ETHO_A))
+    assert [r.symbol for r in rows] == ["ICLN"]
+
+
+def test_one_unknown_sub_row_drops_every_row_of_that_symbol(tmp_path):
+    """Keeping the sub-row that has a basis would record 900 shares as the
+    whole holding: a confidently wrong count. Unknown is never partial."""
+    rows = parse_positions_csv(write(tmp_path, ETHO_B, ICLN, ETHO_A))
+    assert [r.symbol for r in rows] == ["ICLN"]

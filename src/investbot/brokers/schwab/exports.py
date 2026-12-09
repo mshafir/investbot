@@ -272,6 +272,7 @@ def parse_positions_csv(path: Path | str) -> list[PositionBasis]:
     index = _validate(header, POSITION_COLUMNS, "positions")
 
     parsed: list[PositionBasis] = []
+    unknown_basis: set[str] = set()
     for row in rows[start + 1:]:
         if not row or not row[0].strip():
             continue
@@ -279,6 +280,11 @@ def parse_positions_csv(path: Path | str) -> list[PositionBasis]:
         if symbol in _POSITION_SUMMARY_ROWS:
             continue
         get = lambda n: row[index[n]] if index[n] < len(row) else ""  # noqa: E731
+        if get("Cost Basis").strip().upper() == "N/A":
+            # Schwab splits a holding into sub-rows and prints N/A for their
+            # basis. Unknown is never partial: drop every row of the symbol.
+            unknown_basis.add(symbol)
+            continue
         quantity = _parse_money(get("Qty (Quantity)"))
         basis = _parse_money(get("Cost Basis"))
         value = _parse_money(get("Mkt Val (Market Value)"))
@@ -294,7 +300,7 @@ def parse_positions_csv(path: Path | str) -> list[PositionBasis]:
                 asset_type=get("Asset Type").strip(),
             )
         )
-    return parsed
+    return [r for r in parsed if r.symbol not in unknown_basis]
 
 
 def position_lots(
