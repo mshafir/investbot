@@ -356,23 +356,30 @@ def test_example_risk_toml_declares_the_quote_age():
     assert limits.max_quote_age_s == 600
 
 
-# --- settled cash -------------------------------------------------------------
+# --- cash balance -------------------------------------------------------------
 
 
-def test_a_buy_beyond_settled_cash_is_refused_when_margin_is_disallowed():
+def test_a_buy_beyond_the_cash_balance_is_refused_when_margin_is_disallowed():
     """The gate had no cash check. On a margin account a deployment armed
     before the wire landed would have filled as a debit; allow_margin was
-    parsed and never read."""
+    parsed and never read.
+
+    The figure is the trade-date cash balance, not settled cash: Schwab
+    reports no settled-cash figure for a margin account, and today's sale
+    proceeds settle on the same T+1 cycle as today's buy. The reason must
+    say which number it compared, or a reader trusts a guarantee the
+    check does not make."""
     decision = RiskGate(LIMITS).evaluate(
         order(quantity="10", price="100"), portfolio_value=Decimal("1000000"),
         existing_position_value=Decimal("0"), orders_today=0,
         cash_available=Decimal("999.99"),
     )
     assert not decision.allowed
-    assert any("settled cash" in r for r in decision.reasons)
+    assert any("exceeds cash balance" in r for r in decision.reasons)
+    assert not any("settled" in r for r in decision.reasons)
 
 
-def test_a_buy_within_settled_cash_is_allowed():
+def test_a_buy_within_the_cash_balance_is_allowed():
     decision = RiskGate(LIMITS).evaluate(
         order(quantity="10", price="100"), portfolio_value=Decimal("1000000"),
         existing_position_value=Decimal("0"), orders_today=0,

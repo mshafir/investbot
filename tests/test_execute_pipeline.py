@@ -254,10 +254,10 @@ def test_quote_age_limit_comes_from_risk_limits(tmp_path):
     assert "old" in report.outcomes[0].detail
 
 
-# --- settled cash across a run -----------------------------------------------
+# --- cash balance across a run -----------------------------------------------
 
 
-def test_buys_beyond_settled_cash_are_refused_on_a_cash_only_run(tmp_path):
+def test_buys_beyond_the_cash_balance_are_refused_on_a_cash_only_run(tmp_path):
     """$1,500 of cash, two $1,001 buys: the second one is what would have
     become a margin debit."""
     b = FakeBroker(quotes={**quotes(), **quotes(symbol="BND")}, now=NOW)
@@ -266,10 +266,10 @@ def test_buys_beyond_settled_cash_are_refused_on_a_cash_only_run(tmp_path):
                  lim=limits(allowed_symbols=frozenset({"VTI", "BND"})))
     statuses = [(o.symbol, o.status) for o in report.outcomes]
     assert statuses == [("VTI", "would_place"), ("BND", "refused")]
-    assert "settled cash" in report.outcomes[1].detail
+    assert "exceeds cash balance" in report.outcomes[1].detail
 
 
-def test_allow_margin_permits_buys_beyond_settled_cash(tmp_path):
+def test_allow_margin_permits_buys_beyond_the_cash_balance(tmp_path):
     report = run([order()], tmp_path=tmp_path, acct=account(cash="0"),
                  lim=limits(allow_margin=True))
     assert report.outcomes[0].status == "would_place"

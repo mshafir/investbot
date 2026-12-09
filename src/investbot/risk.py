@@ -86,11 +86,15 @@ class RiskGate:
     ) -> Decision:
         """Return a Decision listing every violated limit, not just the first.
 
-        `cash_available` is the settled cash still unspent in this run. When
-        margin is disallowed a BUY beyond it is refused: on a margin account
-        the broker would fill it as a debit, which is exactly what a
-        deployment armed before the wire landed once nearly did. None means
-        the caller cannot say, and the check is skipped.
+        `cash_available` is the account's trade-date cash balance still
+        unspent in this run. When margin is disallowed a BUY beyond it is
+        refused: on a margin account the broker would fill it as a debit,
+        which is exactly what a deployment armed before the wire landed once
+        nearly did. It is NOT settled cash -- Schwab reports no settled-cash
+        figure for a margin account -- so it includes today's sale proceeds.
+        That is sound for securities that settle on the same cycle as the
+        buy (ETFs, stocks, Treasuries: T+1), which is everything `place`
+        trades. None means the caller cannot say, and the check is skipped.
         """
         limits = self._limits
         reasons: list[str] = []
@@ -137,7 +141,7 @@ class RiskGate:
             and order.estimated_value > cash_available
         ):
             reasons.append(
-                f"buy of {order.estimated_value:.2f} exceeds settled cash "
+                f"buy of {order.estimated_value:.2f} exceeds cash balance "
                 f"{cash_available:.2f} (allow_margin is false)"
             )
 

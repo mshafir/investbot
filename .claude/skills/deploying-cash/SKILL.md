@@ -15,10 +15,10 @@ and `CLAUDE.local.md` first.
 ## Sequence
 
 1. **See the cash.** `investbot balances`. With `allow_margin = false`
-   the gate refuses buys beyond settled cash, so a deployment drafted
+   the gate refuses buys beyond the cash balance, so a deployment drafted
    before the wire lands is refused line by line rather than filled as a
    debit; check first anyway, because a refused dry run is a wasted
-   session. If settled cash is below the amount, draft, say so, and stop
+   session. If the cash balance is below the amount, draft, say so, and stop
    before the dry run is called ready.
 2. **Freshness.** `investbot doctor`, then `investbot sync`. A stale
    positions export does not block a buys-only deployment, but any
@@ -40,7 +40,7 @@ and `CLAUDE.local.md` first.
 
 ## Execution gate
 
-Placing requires all of: settled cash visible; `execution_enabled` set by
+Placing requires all of: the cash visible; `execution_enabled` set by
 the user; the user confirming **this dry run** in words after seeing it.
 A go-ahead given before the dry run existed does not count; ask again.
 

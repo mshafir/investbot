@@ -113,8 +113,10 @@ def execute_orders(
     outcomes: list[Outcome] = []
     orders_today = len(placed_today(open_orders, today))
     accepted = 0
-    # Settled cash not yet spoken for by an earlier buy in this run. Sale
-    # proceeds are not added back: they are not settled cash today.
+    # Trade-date cash balance not yet spoken for by an earlier buy in this
+    # run. It already includes sales that filled before the run (they settle
+    # on the same T+1 cycle as these buys); sells in THIS run are not added
+    # back, so a run never spends proceeds it has not yet realised.
     cash_left = account.balances.cash_balance
 
     for proposal in proposals:

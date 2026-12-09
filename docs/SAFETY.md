@@ -172,9 +172,13 @@ is reported rather than just the first:
   cross-file test now derives the floor from the policy.
 - **`max_orders_per_day`** -- counted against orders Schwab reports for
   today, not just this run. The backstop behind `--max-orders`.
-- **settled cash** -- unless `allow_margin` is true, a BUY may not exceed
-  the account's settled cash less the buys already accepted in this run.
-  Sale proceeds do not count; they are not settled today. The gate had no
+- **cash balance** -- unless `allow_margin` is true, a BUY may not exceed
+  the account's trade-date cash balance less the buys already accepted in
+  this run. That balance includes sales filled earlier today: Schwab gives
+  a margin account no settled-cash figure, and those proceeds settle T+1,
+  the same day as the buy, so no debit arises. Sells in the same run are
+  not added back. (Described as "settled cash" until 2026-12-09, which it
+  never was.) The gate had no
   cash check until 2026-09-03, when a dry run of a $60,000 deployment
   drafted before the wire had posted showed that on a margin account every
   line would have filled as a debit.

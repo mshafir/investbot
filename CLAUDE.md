@@ -116,10 +116,14 @@ wanting to violate one, that is a design discussion, not a quick edit.
   (from a stored credential), `brokers.AUTH_FLOWS` (interactive login) and
   `test_conformance.CONNECTORS` must name the same set; a boundary test fails
   otherwise, so a connector cannot land without its attempt count being tested.
-- **Buys are checked against settled cash** unless `allow_margin` is true,
-  net of the buys already accepted in the run; sale proceeds do not count.
-  The gate had no cash check until 2026-09-03, and on a margin account a
-  deployment armed before the wire posted would have filled as a debit.
+- **Buys are checked against the cash balance** unless `allow_margin` is
+  true, net of the buys already accepted in the run. It is the trade-date
+  balance, not settled cash: Schwab reports no settled-cash figure for a
+  margin account, so sales filled earlier today count (they settle T+1,
+  with the buy); sells in the same run do not. The gate had no cash check
+  until 2026-09-03, and on a margin account a deployment armed before the
+  wire posted would have filled as a debit. Until 2026-12-09 the docs and
+  the refusal said "settled cash", a guarantee the check never made.
 - **Two independent flags arm execution:** `execution_enabled` in `risk.toml`
   and `--live` at the call site. MCP tools may never pass `live=True`.
 - **Only `investbot place` may arm.** `execute` was disarmed 2026-09-02 and
