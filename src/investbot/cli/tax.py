@@ -9,7 +9,7 @@ from investbot import cli as _cli
 from investbot.cli import app
 from investbot.errors import InvestbotError
 from investbot.brokers.schwab.exports import (
-    contradicted_lots,
+    contradicted_lots, fully_covered,
     derive_lots,
     infer_account,
     infer_account_from_file,
@@ -108,7 +108,7 @@ def lots(
     for lot in rows:
         typer.echo(
             f"{lot.symbol:<10}{'****' + lot.account:>6}"
-            f"{lot.open_date.isoformat():>12}{lot.quantity:>14,.4f}"
+            f"{lot.open_date.isoformat() if lot.open_date else '-':>12}{lot.quantity:>14,.4f}"
             f"{lot.cost_per_share:>12,.4f}{lot.cost_basis:>14,.2f}"
             f"  {lot.confidence}"
         )
@@ -253,9 +253,11 @@ def import_positions(
         # record for these symbols is superseded rather than added to; lot
         # records the export contradicts are stale and go too. Lot records
         # that only partly cover a holding stay: `fresh` holds just the rest.
-        for lot in fresh:
+        superseded = {lot.symbol for lot in fresh} | fully_covered(
+            rows, covered=covered)
+        for symbol in superseded:
             ledger.drop_lots(
-                symbol=lot.symbol, account=resolved,
+                symbol=symbol, account=resolved,
                 granularity=GRANULARITY_POSITION,
             )
         for symbol in contradicted_lots(rows, covered=covered):

@@ -342,6 +342,22 @@ def contradicted_lots(
     return out
 
 
+def fully_covered(
+    rows: list[PositionBasis], *, covered: dict[str, LotCoverage]
+) -> set[str]:
+    """Symbols whose lot records account for the whole holding.
+
+    The export adds no record for these, so nothing else would clear an
+    older position record left beside the lots. It is superseded all the
+    same: the lots ARE the holding.
+    """
+    return {
+        row.symbol for row in rows
+        if (c := covered.get(row.symbol)) is not None
+        and row.quantity > 0 and c.quantity == row.quantity
+    }
+
+
 def position_lots(
     rows: list[PositionBasis],
     *,

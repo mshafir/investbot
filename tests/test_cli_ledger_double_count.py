@@ -92,6 +92,34 @@ def test_partial_lot_coverage_is_completed_not_doubled(monkeypatch, tmp_path):
     assert sum(lo.quantity * lo.cost_per_share for lo in lots) == Decimal("20000")
 
 
+def test_a_fully_covered_holding_drops_its_old_position_record(
+    monkeypatch, tmp_path
+):
+    """Found 2026-12-10 on VSGX. The first import completed 108 lot shares
+    with a 44-share position record (today's buy); `sync` then recorded that
+    buy as a 44-share lot. Re-importing, the lots now cover the holding
+    exactly, so the row is skipped -- but the stale 44-share position record
+    stayed, and the ledger read 196 against a live 152."""
+    db = tmp_path / "l.db"
+    with Ledger(db) as led:
+        led.record_lots([
+            _lot("ICLN", "800", "20", date(2026, 9, 2)),
+            _lot("ICLN", "200", "20", date(2026, 12, 10)),
+            Lot(account="6789", symbol="ICLN", open_date=None,
+                quantity=Decimal("200"), cost_per_share=Decimal("20"),
+                confidence=CONFIDENCE_EXACT, source="positions_export",
+                granularity=GRANULARITY_POSITION),
+        ])
+
+    result = _import_positions(monkeypatch, tmp_path, db)
+
+    assert result.exit_code == 0, result.output
+    with Ledger(db) as led:
+        lots = led.lots("ICLN")
+    assert sum(lo.quantity for lo in lots) == Decimal("1000")
+    assert all(lo.granularity == GRANULARITY_LOT for lo in lots)
+
+
 def test_the_known_lot_keeps_its_open_date(monkeypatch, tmp_path):
     """The recent lot's holding period is the part position-level basis
     cannot supply; completing the holding must not throw it away."""
@@ -171,3 +199,22 @@ def test_a_sale_already_reflected_in_the_lots_is_not_realized_again(
         realized = led.realized()
     total = sum(r.quantity for r in realized if r.symbol == "NUKZ")
     assert total == Decimal("368")
+
+
+def test_lots_lists_a_position_record_with_no_open_date(monkeypatch, tmp_path):
+    """`investbot lots` crashed on .isoformat() of a position-granularity
+    record, which carries no open date (found 2026-12-10)."""
+    db = tmp_path / "l.db"
+    with Ledger(db) as led:
+        led.record_lots([Lot(
+            account="6789", symbol="ICLN", open_date=None,
+            quantity=Decimal("1000"), cost_per_share=Decimal("20"),
+            confidence=CONFIDENCE_EXACT, source="positions_export",
+            granularity=GRANULARITY_POSITION,
+        )])
+    monkeypatch.setattr(cli, "_broker", lambda: FakeBroker(accounts=[], refs=[]))
+
+    result = runner.invoke(cli.app, ["lots", "ICLN", "--ledger", str(db)])
+
+    assert result.exit_code == 0, result.output
+    assert "ICLN" in result.output and "20,000.00" in result.output
